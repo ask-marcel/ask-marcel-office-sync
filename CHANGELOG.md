@@ -12,8 +12,23 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
+None.
+
+## 0.4.0 (2026-12-23)
+
+### Changes for callers
+
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
+- **A run can print a line that starts with `warning: ` on stdout.** It comes when `.sync-settings.json` has a time zone
+  that the computer does not know. The line has the wrong value and the zone that the run uses, and the run goes on.
+  Before, the run used the zone of the computer without a word.
+- **Chats that were filed in a zone the computer does not know stop.** Before, their days were counted in UTC, and a
+  message could stand in two notes or in none. The run names the chats as failed, with the zone and what to do, and goes
+  on with the other sources. An update then ends with exit code 3. Chats of 0.3.0 or older do not keep the name of their
+  zone, so they cannot stop. If you use one folder on two computers, run this version first on the one that knows the zone.
+- **After a change of the time zone, the heading of a chat message can have a day before its hour**:
+  `### 2026-12-22 23:40 · <name>` in place of `### 23:40 · <name>`. Only a message of the day beside its note has it.
 
 ### Added
 
@@ -23,20 +38,16 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changed
 
-- **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
-  `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
-  goes on.
-- **Chats that were filed in a zone the computer does not know stop.** Before, their days were counted in UTC, and a
-  message could stand in two notes or in none. The run names the chats as failed, with the zone and what to do, and goes
-  on with the other sources. This works when the chats keep the name of their zone, and chats of 0.3.0 or older do not.
-  So run this version one time on a computer that knows the zone, before you use the folder on another computer.
-- An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
   chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.
 - **Both names of a time zone work.** Some zones have an old and a present name, such as `Asia/Calcutta` and
   `Asia/Kolkata`, and a Mac can know another one than Windows and Linux. `--timezone` takes both on each system, and a
   knowledge base that is used on two systems does not change its zone.
+- An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
+- With more than 200 To Do lists, the lists after the first 200 are copied too. Before, they were left out with no word.
+- When an update was killed while it corrected the notes of To Do tasks that are done, the next one no longer puts a
+  second copy of them in `_archive/`.
 - When the first run after the change of the name was killed between the move of `.decant.json` and its notice,
   the next run writes the notice, so a forgotten `decant update` stops. A knowledge base that never had a
   `.decant.json` gets this small file too.
