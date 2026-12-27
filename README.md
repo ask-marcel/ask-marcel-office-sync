@@ -550,7 +550,8 @@ units of a kind that `--prune-skip` leaves out all stay, so each of their links 
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
 `Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
 ask-marcel-office-sync writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
-units that stay. A pruned day leaves the line of its chat in `Chats/_meta/people.jsonl`. In
+units that stay. The people of a pruned meeting leave `Calendar/_meta/people.jsonl`, and a pruned day leaves the line of its
+chat in `Chats/_meta/people.jsonl`. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
 shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
@@ -747,6 +748,7 @@ kb/
   Calendar/
     .sync-state.json                every event filed
     _agenda.jsonl                   each occurrence from 7 days back to 14 days forward
+    _meta/people.jsonl              who is in each meeting, with the address
     2026-09-12/                     the day each event starts
       Offsite planning.md           the event: when, where, who, how to join, what it is about
       Offsite planning.attachments/ what the invitation carried, as markdown, and each Word file,
@@ -1667,6 +1669,27 @@ attachment as failed. While the event keeps its day and its subject, ask-marcel-
 that attachment and the link to it. If the day or the subject changes, that file goes to
 `_archive/`. The next runs write the event again, for a maximum of three runs. If ask-marcel-office-sync cannot get
 the list of attachments, it keeps all the attachment files of the event.
+
+#### Who is in each meeting
+
+The note of a meeting shows names only, and two people can have one name. So each calendar run also keeps
+`Calendar/_meta/people.jsonl`, with the addresses that Microsoft gives. No extra call to Microsoft is made for it. The file has one
+JSON line for each event with a note, in the order of their start:
+
+```json
+{"event_id":"AAMkAGI...","series_id":null,"series":false,"start":"2026-09-14T09:00:00Z","cancelled":false,"response":"accepted","organizer":{"name":"Jane Doe","email":"jane@example.com"},"attendees":[{"name":"Sam Lee","email":"sam@example.org"}]}
+```
+
+- `series` is `true` on the line of a recurring series as a whole. A date of the series that has a note of its own has a line of its
+  own, with the id of the series in `series_id`. Otherwise `series_id` is `null`.
+- `start` is UTC. `response` is your answer.
+- You can be among the `attendees`. `organizer` is `null` when Microsoft names none.
+- A `name` or an `email` that Microsoft does not give is empty text. When it gives the address as the name, `name` is empty.
+- An event that version 0.4.0 or an earlier one wrote has no line until ask-marcel-office-sync writes its note again, for example when
+  the event changes. When there is no line yet, there is no file.
+- After a run that was killed, two lines can have the same `event_id`, and a line can be empty or not whole. The last line of an id
+  counts, and the next run that ends writes the file clean. Lines that the disk does not take wait in `.sync-state.json` for that run.
+- If you delete the file, only the events that are written after that come back into it.
 
 ### What a people sync writes
 
