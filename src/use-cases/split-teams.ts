@@ -28,8 +28,8 @@ type Split = Result<ReadonlyArray<RenewedState>, StepError>;
 
 type Channel = { readonly id: string; readonly state: ChannelState; readonly team: string };
 
-// `team` is what the notes of the channel say, absent when it has none.
-type Told = { readonly id: string; readonly state: ChannelState; readonly team: string | undefined };
+// `named` are the teams that the notes of the channel name, the one of most notes first, and none for a channel without a note.
+type Told = { readonly id: string; readonly state: ChannelState; readonly named: ReadonlyArray<string> };
 
 // `unsure`: channels that nobody could tell the team of, which stay with the first.
 type Others = { readonly channels: ReadonlyArray<Channel>; readonly unsure: ReadonlyArray<string> };
@@ -56,14 +56,21 @@ const without = (state: TeamState, channels: ReadonlyArray<Channel>): TeamState 
 // whole. Run before any source reads. The choice is on the disk first, so a run that is killed between the two does it again.
 export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDeps): (() => Promise<Split>) => {
   // The record keeps the path of a note from the folder that the copy was in then.
-  const teamOf = async (folder: string, { posts }: ChannelState): Promise<string | undefined> => {
+  const idIn = async (folder: string, file: string): Promise<string | undefined> => {
+    const inFolder = file.split(`/${folder}/`).at(-1) ?? '';
+    const note = await peekAt(files, `${kbRoot}/${folder}/${inFolder}`);
+    return note.ok ? idOfNote('team', note.value) : undefined;
+  };
+  // The posts of one channel are never of two teams, and a person can change the id in a note. So a note that names the first
+  // team is enough for the first, and only a channel that another team is named in has all its notes read.
+  const namedIn = async (folder: string, { posts }: ChannelState, first: string): Promise<ReadonlyArray<string>> => {
+    const count = new Map<string, number>();
     for (const { file } of Object.values(posts)) {
-      const inFolder = file.split(`/${folder}/`).at(-1) ?? '';
-      const note = await peekAt(files, `${kbRoot}/${folder}/${inFolder}`);
-      const said = note.ok ? idOfNote('team', note.value) : undefined;
-      if (said !== undefined) return said;
+      const said = await idIn(folder, file);
+      if (said === first) return [first];
+      if (said !== undefined) count.set(said, (count.get(said) ?? 0) + 1);
     }
-    return undefined;
+    return [...count].toSorted(([, left], [, right]) => right - left).map(([id]) => id);
   };
   // Undefined when Microsoft does not say now whether there is such a team. One that it does not know is a word that somebody
   // wrote into a note. One that gives no access is a team all the same.
@@ -72,25 +79,29 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     if (listed.ok || refusedAccess(listed.error)) return true;
     return canPass(listed.error.kind) ? undefined : false;
   };
-  // The first team gives its channels, so each of those is its own, whatever a note says. Any other leaves when the team it names
-  // is one, and one without a note goes with it. Undefined when one of the answers is still to come.
-  const notListed = async (told: ReadonlyArray<Told>, own: ReadonlySet<string>, first: string): Promise<ReadonlyArray<Channel> | undefined> => {
-    const foreign = told.filter(({ id }) => !own.has(id));
-    const named = [...new Set(foreign.flatMap(({ team }) => (team === undefined || team === first ? [] : [team])))];
-    const answers = await Promise.all(named.map(async (id) => ({ id, team: await isTeam(id) })));
+  // The first team gives its channels, so each of those is its own, whatever a note says. Any other leaves when a team that it
+  // names is one, and one without a note goes with it. Undefined when one of the answers is still to come.
+  const notListed = async (foreign: ReadonlyArray<Told>): Promise<ReadonlyArray<Channel> | undefined> => {
+    const answers = await Promise.all([...new Set(foreign.flatMap(({ named }) => named))].map(async (id) => ({ id, team: await isTeam(id) })));
     if (answers.some(({ team }) => team === undefined)) return undefined;
     const real = answers.flatMap(({ id, team }) => (team === true ? [id] : []));
-    return foreign.flatMap(({ id, state, team = real[0] }) => (team !== undefined && real.includes(team) ? [{ id, state, team }] : []));
+    const teamOf = (named: ReadonlyArray<string>): string | undefined => (named.length === 0 ? real[0] : named.find((id) => real.includes(id)));
+    return foreign.flatMap(({ id, state, named }) => {
+      const team = teamOf(named);
+      return team === undefined ? [] : [{ id, state, team }];
+    });
   };
-  // Asked only while a note names another team. Undefined when Microsoft does not give the list now. When it never does, as for a
-  // team that is deleted, only the notes say whose a channel is, and one without a note stays.
+  // Asked only while the notes of a channel name another team and never the first. Undefined when Microsoft does not give the
+  // list now. When it never does, as for a team that is deleted, only the notes say whose a channel is, and one without a note stays.
   const othersOf = async (folder: string, { source, channels }: TeamState): Promise<Others | undefined> => {
-    const told: ReadonlyArray<Told> = await Promise.all(Object.entries(channels).map(async ([id, state]) => ({ id, state, team: await teamOf(folder, state) })));
-    const byNote = told.flatMap(({ id, state, team }) => (team === undefined || team === source.id ? [] : [{ id, state, team }]));
+    const all: ReadonlyArray<Told> = await Promise.all(Object.entries(channels).map(async ([id, state]) => ({ id, state, named: await namedIn(folder, state, source.id) })));
+    const told = all.filter(({ named }) => named[0] !== source.id);
+    const byNote = told.flatMap(({ id, state, named: [team] }) => (team === undefined ? [] : [{ id, state, team }]));
     if (byNote.length === 0) return { channels: [], unsure: [] };
     const listed = await teams.listChannels(source.id);
-    if (!listed.ok) return canPass(listed.error.kind) ? undefined : { channels: byNote, unsure: told.filter(({ team }) => team === undefined).map(({ state }) => state.name) };
-    const leaving = await notListed(told, new Set(listed.value.map(({ id }) => id)), source.id);
+    if (!listed.ok) return canPass(listed.error.kind) ? undefined : { channels: byNote, unsure: told.filter(({ named }) => named.length === 0).map(({ state }) => state.name) };
+    const own = new Set(listed.value.map(({ id }) => id));
+    const leaving = await notListed(told.filter(({ id }) => !own.has(id)));
     return leaving === undefined ? undefined : { channels: leaving, unsure: [] };
   };
   const choose = async (name: string, channels: ReadonlyArray<Channel>): Promise<Result<void, StepError>> => {

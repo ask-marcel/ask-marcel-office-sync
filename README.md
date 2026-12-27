@@ -1074,8 +1074,10 @@ Four things are not covered:
 - A prune deletes a note with your words in it (see Prune old notes).
 
 Do not change the values in the head of a note: ask-marcel-office-sync uses some of them to know what a note is of.
-A word that you write behind `team_id:` in a post of a Teams channel does no harm. When a team still has the channel,
-the channel stays with it, whatever its notes say. Your word stays until the post is written again, and goes to `_archive/` then.
+A word that you write behind `team_id:` in a post of a Teams channel does no harm in most cases: the team that has the channel in
+Microsoft 365 keeps it, and one other post with the right id is enough too. One case is left. When the team is deleted, or you have
+no access to it any more, and your word is in each post of the channel, `update` can name a team that Microsoft does not know.
+Your word stays until the post is written again, and goes to `_archive/` then.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
