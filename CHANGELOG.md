@@ -70,6 +70,9 @@ keeps the addresses of the people in your chats and meetings, since two people c
 - **A note that you wrote in is named also when it goes to the archive first.** For chats, tasks, plans, Teams posts, notebooks, lists, people and
   libraries, the old note is put into `_archive/` and then the new one is written. Your words were safe there, but nothing said so. Now the
   screen, the report and `changed_notes` name it.
+- **A note that the disk refuses is not named again on each day.** When a note was open in another program, each update said again that somebody
+  may have written in it, and also said it of the card of a saved mail that nobody had changed. Now a text is copied and named one time. When
+  you write in the note again, the new text gets its own copy and is named too.
 - A PDF with scanned pages takes less memory: for 20 pages, one of ours took 455 to 468 MB and not 532 to 695 MB.
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 - A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.

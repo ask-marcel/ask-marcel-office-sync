@@ -1,6 +1,6 @@
 import { serializeChatsState } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
-import { chatsAskedAgain, chatsGivenUp, daysStillAsked, threadsAskedAgain, threadsStillAsked } from '../domain/cut-files.ts';
+import { cardsUnpulled, chatsAskedAgain, chatsGivenUp, daysStillAsked, threadsAskedAgain, threadsStillAsked } from '../domain/cut-files.ts';
 import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
 import { filesOfThread, olderForm, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { FileStores, ThreadRecord } from '../domain/mail-state.ts';
@@ -27,7 +27,12 @@ import { refusedState } from './state-file.ts';
 import type { SourceRun } from './sync-site.ts';
 
 // `saveState` saves at once: the sync that follows writes notes on the word of it.
-export type MendSourcesDeps = MendCarriedDeps & SavesState & { readonly kbRoot: string };
+export type MendSourcesDeps = MendCarriedDeps &
+  SavesState & {
+    readonly kbRoot: string;
+    // Whether a note has the last text of this tool. Absent, nobody knows.
+    readonly isOwn?: (path: string, text: string) => Promise<boolean>;
+  };
 
 // What the sync that follows writes again: `whole` with all its files, and of `tried`, which failed
 // before, only the cards that lack a part.
@@ -40,6 +45,8 @@ type Kept<S> = {
   readonly askedAgain: (state: S, cards: ReadonlySet<string>) => S;
   // Of these cards, those whose file did not come.
   readonly stillAsked: (state: S, cards: ReadonlySet<string>) => ReadonlyArray<string>;
+  // Whether the card of a saved mail waits for its file.
+  readonly waits: (state: S, card: string) => boolean;
   readonly owed: (state: S, root: string) => Owed;
   // What version 0.3.0 gave up and the sync asks for again, marked one time.
   readonly givenUp?: (state: S) => S;
@@ -151,7 +158,7 @@ const mend = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, 
   // Also when it was not saved: the sync can write one of these for another reason, and a note that is not named is not
   // looked through for the words of a person.
   const { whole, tried, safe } = kept.owed(next, root);
-  const named = [...whole, ...(await notesToRepair(deps.files, tried))];
+  const named = [...whole, ...(await notesToRepair(deps.files, tried, async (card, text) => !kept.waits(next, card) && (await deps.isOwn?.(card, text)) === true))];
   deps.repairs?.name(named, await knownReasons(deps.files, root, named), safe);
   return unsaved === undefined ? done : { ...done, unsaved };
 };
@@ -186,6 +193,11 @@ const owedDays = (state: ChatsState): Owed => {
 
 const filesOfDays = (state: ChatsState): ReadonlyArray<string> => Object.values(state.chats).flatMap((chat) => Object.values(chat.days).flatMap((day) => day.held ?? []));
 
+const threadWaits = (state: Parameters<typeof threadsStillAsked>[0], card: string): boolean => threadsStillAsked(state, new Set([card])).length > 0;
+
+const dayWaits = (state: ChatsState, card: string): boolean =>
+  Object.values(state.chats).some((chat) => Object.values(chat.days).some((day) => cardsUnpulled(day, new Set([card])).length > 0));
+
 export type MendSources = {
   readonly mailbox: (statePath: string) => Promise<MendedFirst>;
   readonly group: (statePath: string) => Promise<MendedFirst>;
@@ -200,6 +212,7 @@ export const createMendSources = (deps: MendSourcesDeps): MendSources => ({
       filesOf: filesOfThreads,
       askedAgain: threadsAskedAgain,
       stillAsked: threadsStillAsked,
+      waits: threadWaits,
       owed: owedThreads,
     }),
   group: async (path) =>
@@ -209,6 +222,7 @@ export const createMendSources = (deps: MendSourcesDeps): MendSources => ({
       filesOf: filesOfThreads,
       askedAgain: threadsAskedAgain,
       stillAsked: threadsStillAsked,
+      waits: threadWaits,
       owed: owedThreads,
     }),
   chats: async (path) =>
@@ -218,6 +232,7 @@ export const createMendSources = (deps: MendSourcesDeps): MendSources => ({
       filesOf: filesOfDays,
       askedAgain: chatsAskedAgain,
       stillAsked: daysStillAsked,
+      waits: dayWaits,
       owed: owedDays,
       givenUp: chatsGivenUp,
     }),

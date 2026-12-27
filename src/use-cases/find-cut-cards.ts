@@ -1,4 +1,4 @@
-import { cardsOf, fileOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
+import { cardsOf, fileOf, isRepaired, isSavedMail, lacksPart, showsLoss } from '../domain/cut-files.ts';
 import { hasCutCells } from '../domain/cut-cells.ts';
 import { extensionOf } from '../domain/conversion-plan.ts';
 import type { HeldFiles } from '../domain/cut-files.ts';
@@ -55,6 +55,13 @@ const notesOf = (card: string, held: ReadonlyArray<string>): ReadonlyArray<strin
   return [card, ...held.filter((path) => path.startsWith(`${file.slice(0, file.lastIndexOf('.'))}/`))];
 };
 
-// The notes that a repair still has to write among these files: those of each card that lacks a part.
-export const notesToRepair = async (files: Reading, held: ReadonlyArray<string>): Promise<ReadonlyArray<string>> =>
-  [...(await findCutCards(files, held)).keys()].flatMap((card) => notesOf(card, held));
+// The notes that a repair still has to write among these files: those of each card that lacks a part. A saved mail whose card
+// shows no loss and is as this version wrote it is none: only a change at the source writes that one again.
+export const notesToRepair = async (files: Reading, held: ReadonlyArray<string>, isDone?: (card: string, text: string) => Promise<boolean>): Promise<ReadonlyArray<string>> => {
+  const notes: string[] = [];
+  for (const [card, text] of await findCutCards(files, held)) {
+    const isRead = text !== undefined && isSavedMail(card) && !showsLoss(card, text) && (await isDone?.(card, text)) === true;
+    if (!isRead) notes.push(...notesOf(card, held));
+  }
+  return notes;
+};
