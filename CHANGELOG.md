@@ -72,6 +72,14 @@ The limits of 0.4.0 are still there, except these:
 - A file or a list called `_index` or `_board` is no problem. We looked again: such a file with no ending is not copied at all, since
   the tool does not know its type, and the note of such a list gets a copy like any other.
 
+Two that stay, and that you can meet:
+
+- An old Word file (`.doc`) with a password, which 0.3.0 read, has a note full of unreadable signs. In a library the note stays so
+  until the file changes. From a mail it stays for good: do not use it.
+- A text file inside a zip, a `.msg` or an attached mail can have wrong accents, and a CSV file with `;` between its cells has all of
+  them in one column. Both are repaired in the library `@ask-marcel/office-read` after its version 1.2.0. This version still has
+  1.2.0 in it.
+
 New ones:
 
 - When Microsoft gives the same page two times at each run, that chat, plan or list gets nothing new until it stops. Each run says it.
