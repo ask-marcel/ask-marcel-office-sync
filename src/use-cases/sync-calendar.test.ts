@@ -243,6 +243,26 @@ describe('syncing the calendar', () => {
     expect(stateOf(done.files).deltaLink).toBeUndefined();
   });
 
+  it('a delta that was cut short files what it brought at each run, says so each time, and puts no event aside', async () => {
+    const first = await run();
+    const state = first.files.written.get(STATE_PATH) ?? '';
+    const known = Object.fromEntries([...first.files.written, [STATE_PATH, JSON.stringify({ ...JSON.parse(state), deltaLink: undefined })]]);
+    const cut = await run({ reader: { changes: [{ id: 'a', removed: false }], cutShort: true }, files: { texts: known } });
+    const fresh = await run({ reader: { cutShort: true } });
+
+    const said = [
+      {
+        path: 'Calendar',
+        reason: 'Microsoft gave the same page of the list two times, so only a part was read. Nothing was taken as deleted for that, and the next run asks again',
+      },
+    ];
+    expect(fresh.summary).toMatchObject({ converted: 2, failed: 1 });
+    expect([cut.notes.failed, fresh.notes.failed]).toEqual([said, said]);
+    expect(cut.summary.archived).toBe(0);
+    expect(Object.keys(stateOf(cut.files).events)).toEqual(Object.keys(stateOf(first.files).events));
+    expect(stateOf(cut.files).deltaLink).toBeUndefined();
+  });
+
   // The cursor holds while an event fails, so the delta names it again on every run. After three runs
   // it is still fetched, since nothing else says whether it changed, but no longer counts as a
   // failure, and the cursor moves on.
