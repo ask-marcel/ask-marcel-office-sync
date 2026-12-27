@@ -1,3 +1,4 @@
+import { cutShortNotes } from '../domain/page-twice.ts';
 import { addressKindOf } from '../domain/address-kind.ts';
 import type { Change } from '../domain/change-row.ts';
 import { extensionOf, planFile } from '../domain/conversion-plan.ts';
@@ -601,7 +602,8 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const { again, refused, lacking } = asked.value;
   const listed = new Set(items.map((item) => item.id));
   const reads = triedReads(stillHeld(known, items), [], [...followed.value.refused, ...refused], today);
-  const unplaced = { ...reads, gaveUp: gaveUpAttempts(known.unplaced, reads.retry) };
+  const cut = cutShortNotes(drive.name, swept.value.cutShort);
+  const unplaced = { tried: reads.tried + cut.length, failed: [...cut, ...reads.failed], gaveUp: gaveUpAttempts(known.unplaced, reads.retry) };
   const queued = {
     ...known,
     name: drive.name,
@@ -653,6 +655,7 @@ const sweepFor = async (deps: SyncSiteDeps, driveId: string, known: DriveState, 
     skipped: drained.value.skipped + whole.value.skipped,
     deltaLink: whole.value.deltaLink,
     complete: whole.value.deltaLink !== undefined,
+    cutShort: whole.value.cutShort,
   });
 };
 

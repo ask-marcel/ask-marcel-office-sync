@@ -281,6 +281,23 @@ describe('syncing a mailbox into the knowledge base', () => {
     expect(asked).toEqual(['conv-1', 'conv-2']);
   });
 
+  it('a folder that gives a page twice has its mail filed, is named as read in part, and keeps no cursor', async () => {
+    const again = { messages: [message({ id: 'm2', conversationId: 'conv-2', received: '2026-05-13T09:00:00Z' })], skipped: 0, nextLink: 'page-2' };
+    const pages = [{ messages: [message({ id: 'm1', conversationId: 'conv-1' })], skipped: 0, nextLink: 'page-2' }, again];
+
+    const { asked, summary, notes, files } = await run({ reader: { folders: [folder()], pages } });
+
+    expect(asked).toEqual(['conv-1', 'conv-2']);
+    expect(summary).toMatchObject({ converted: 2, failed: 1, archived: 0 });
+    expect(notes?.failed).toEqual([
+      {
+        path: `folder ${folder().name}`,
+        reason: 'Microsoft gave the same page of the list two times, so only a part was read. Nothing was taken as deleted for that, and the next run asks again',
+      },
+    ]);
+    expect(Object.values(stateAfter(files).folders).map(({ deltaLink }) => deltaLink)).toEqual([undefined]);
+  });
+
   it('the oldest conversation is written first, so an interrupted run resumes in order', async () => {
     const messages = [
       message({ id: 'c', conversationId: 'conv-c', received: '2026-05-03T00:00:00Z' }),
@@ -1922,6 +1939,19 @@ describe('asking Graph only for the mail from the day on', () => {
     expect(reader.days).toEqual([`${INBOX}:2026-01-01`, `${INBOX}:all`]);
     expect(stateAfter(files).folders[INBOX]).toEqual({ name: 'Inbox', deltaLink: 'c-whole' });
     expect(logger.calls).toContainEqual({ level: 'info', event: 'mail.filter-outgrown', meta: { folderId: INBOX } });
+  });
+
+  it('a folder that is swept again whole, and gives a page twice in it, is named as read in part', async () => {
+    const pages = [
+      { messages: many(4000), skipped: 0, deltaLink: 'c-filtered' },
+      { messages: many(1), skipped: 0, nextLink: 'page-2' },
+      { messages: [], skipped: 0, nextLink: 'page-2' },
+    ];
+
+    const { notes, files } = await run({ reader: { folders: [folder()], pages }, since: '2026-01-01' });
+
+    expect(notes?.failed.map(({ path }) => path)).toEqual(['folder Inbox']);
+    expect(stateAfter(files).folders[INBOX]?.deltaLink).toBeUndefined();
   });
 
   it('a filtered cursor that reaches 4,000 messages over several runs gives way to a whole sweep, and a message it said was removed still counts', async () => {

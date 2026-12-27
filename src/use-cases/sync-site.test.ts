@@ -1632,6 +1632,38 @@ describe('following the folders of a library', () => {
     expect(libraryAfter(files)?.folders).toBeUndefined();
   });
 
+  it('a library that gives a page twice has its documents filed, and is named as read in part at each run', async () => {
+    const pages = [
+      { items: [item()], skipped: 0, nextLink: 'page-2' },
+      { items: [], skipped: 0, nextLink: 'page-2' },
+    ];
+
+    const first = await run({ reader: { pages } });
+    const second = await run({ files: { texts: { [STATE_PATH]: first.files.written.get(STATE_PATH) ?? '' } }, reader: { pages } });
+
+    const said = [
+      {
+        path: 'Documents',
+        reason: 'Microsoft gave the same page of the list two times, so only a part was read. Nothing was taken as deleted for that, and the next run asks again',
+      },
+    ];
+    expect(first.summary).toMatchObject({ converted: 1, failed: 1, archived: 0 });
+    expect(second.summary).toMatchObject({ converted: 0, failed: 1, archived: 0 });
+    expect([first.notes?.failed, second.notes?.failed]).toEqual([said, said]);
+  });
+
+  it('a wider day whose whole read gives a page twice names the library as read in part', async () => {
+    const pages = [
+      { items: [], skipped: 0, deltaLink: 'cursor-2' },
+      { items: [item()], skipped: 0, nextLink: 'page-2' },
+      { items: [], skipped: 0, nextLink: 'page-2' },
+    ];
+
+    const { notes } = await run({ files: { texts: { [STATE_PATH]: recorded({ since: '2026-01-01', folders: {} }) } }, reader: { pages }, since: '2025-01-01' });
+
+    expect(notes?.failed.map(({ path }) => path)).toEqual(['Documents']);
+  });
+
   // The day is kept with the run, so a cursor kept from the drain would hide, on the next run, what the
   // short read did not reach: the documents between the two days that were never filed.
   it('a wider day whose whole read stops short has the library read from the root on the next run', async () => {
