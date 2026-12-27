@@ -26,6 +26,12 @@ describe('the words of a prune', () => {
     );
   });
 
+  it('a part that the prune could not look at says so, with no counts', () => {
+    const leftover = { source: 'leftover files', pruned: 0, kept: 0, bytes: 0, stuck: 0, lines: [], notLookedAt: 'EACCES: permission denied' };
+
+    expect(renderPruneSource(leftover, false)).toBe('leftover files: not looked at in this prune, and the next one looks again (EACCES: permission denied)');
+  });
+
   it('a size reads in bytes, in KB, then in MB', () => {
     expect(renderBytes(1023)).toBe('1023 bytes');
     expect(renderBytes(1536)).toBe('1.5 KB');

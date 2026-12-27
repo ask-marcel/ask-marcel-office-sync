@@ -10,4 +10,6 @@ export type SourcePruned = {
   readonly bytes: number;
   readonly stuck: number;
   readonly lines: ReadonlyArray<PruneLine>;
+  // Why the prune could not look at this part, so it deleted nothing of it.
+  readonly notLookedAt?: string;
 };

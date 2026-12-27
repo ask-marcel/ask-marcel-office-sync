@@ -551,7 +551,7 @@ prunes writes the rows after its own rows, in the same file.
 **Files of stopped runs.** A run that was killed during a write can leave a file with a name that ends in `.~` and
 six characters. It holds the text of the note, for example an old mail. A prune deletes each such file in
 the folder of the knowledge base whose last write was before yesterday, whatever `--prune-skip` leaves out.
-The output counts them on a line of their own, `leftover files`, and a dry run gives their names.
+The output counts them on a line of their own, `leftover files`, and a dry run gives their names. When the folder cannot be listed, this line says so and no such file is deleted.
 
 **No return with no cause.** Each state that a prune changes keeps the limit day of its last prune
 (`"prunedBefore"`). When ask-marcel-office-sync reads a source whole (a refused cursor, a lost cursor file, the
@@ -2431,7 +2431,8 @@ the state of a source is so large that one save takes a moment, ask-marcel-offic
 such a run is killed, the next run reads the last items again, and the change file can give them two times. If
 a run stops during a write, a file with a name that ends in `.~` and six characters can stay beside
 the file. It can also lie in `_archive/`, with no file beside it. It can hold the
-text of a mail. You can delete this file, and a prune deletes it when it is older than one day (see Prune old notes).
+text of a mail. You can delete this file, and a prune deletes it when its last write was before
+yesterday (see Prune old notes).
 
 ### A record that cannot be read, or is damaged
 
