@@ -113,10 +113,10 @@ describe('a team folder that version 0.3.0 mixed with another team of its name',
     }
     expect([channelsIn(disk), chosen.held()]).toEqual([['c1', 'c2', 'c3', 'c4'], NOTHING_CHOSEN]);
 
-    // With a post in each channel nobody has to ask.
+    // A post in each channel is not enough: a person can have changed the id in it.
     const full = diskOf({ c1: CHANNELS.c1, c2: CHANNELS.c2 });
     await createSplitTeams({ files: full, kbRoot: 'kb', chosen, teams: teamsOf({ failChannels: { kind: 'transient', message: 'busy' } }) })();
-    expect(channelsIn(full)).toEqual(['c1']);
+    expect(channelsIn(full)).toEqual(['c1', 'c2']);
   });
 
   it('does not wait for a first team that is deleted, and names the channels that nobody can tell', async () => {
@@ -128,6 +128,65 @@ describe('a team folder that version 0.3.0 mixed with another team of its name',
       expect(chosen.held().sources).toEqual([expect.objectContaining({ id: 'team-2', parts: [{ id: 'c2', name: 'Sales' }] })]);
       expect(done.ok ? done.value[0]?.line : '').toEndWith('nothing new comes to them. Nothing says which team these are of, so they stay with the first one: Quiet, Silent.');
     }
+  });
+});
+
+describe('a word that somebody wrote behind `team_id:` in a note', () => {
+  const EDITED = 'kb/Teams/Leads/General/Launch.md';
+  const edited = (channels: Readonly<Record<string, ChannelState>>): FilesFake => {
+    const disk = diskOf(channels);
+    disk.written.set(EDITED, '---\nteam_id: my own word\n---\n');
+    return disk;
+  };
+  const NO_TEAM = { kind: 'permanent', status: 404, message: 'no such team' } as const;
+
+  it('does not take the channel from its team, chooses no team, and has nothing to say', async () => {
+    const [disk, chosen, teams] = [edited({ c1: CHANNELS.c1, c3: CHANNELS.c3 }), storeOf(), teamsOf()];
+
+    const done = await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })();
+
+    expect(done).toEqual(ok([]));
+    expect([channelsIn(disk), chosen.held(), teams.calls]).toEqual([['c1', 'c3'], NOTHING_CHOSEN, ['listChannels:team-1']]);
+  });
+
+  it('chooses no team that Microsoft does not know for a channel that is deleted', async () => {
+    const [disk, chosen] = [edited({ c1: CHANNELS.c1, c3: CHANNELS.c3, c4: CHANNELS.c4 }), storeOf()];
+    const teams = teamsOf({ channels: { 'team-1': [{ id: 'c3', name: 'Quiet' }] }, failChannelsOf: { 'my own word': NO_TEAM } });
+
+    expect(await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })()).toEqual(ok([]));
+    expect([channelsIn(disk), chosen.held()]).toEqual([['c1', 'c3', 'c4'], NOTHING_CHOSEN]);
+  });
+
+  it('does not hold back the split from a real second team, whose silent channels go to that one', async () => {
+    const [disk, chosen] = [edited(CHANNELS), storeOf()];
+    const teams = teamsOf({ channels: { 'team-1': [{ id: 'c3', name: 'Quiet' }] }, failChannelsOf: { 'my own word': NO_TEAM } });
+
+    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })();
+
+    expect(channelsIn(disk)).toEqual(['c1', 'c3']);
+    expect(chosen.held().sources).toEqual([expect.objectContaining(OTHER)]);
+  });
+
+  it('leaves a deleted channel with the first team when its own notes name that team', async () => {
+    const [disk, chosen] = [diskOf(CHANNELS), storeOf()];
+
+    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf({ channels: { 'team-1': [{ id: 'c3', name: 'Quiet' }] } }) })();
+
+    expect(channelsIn(disk)).toEqual(['c1', 'c3']);
+    expect(chosen.held().sources).toEqual([expect.objectContaining(OTHER)]);
+  });
+
+  it('waits when Microsoft does not say now whether there is such a team, and takes a team that gives no access as one', async () => {
+    const outcomes: unknown[] = [];
+    for (const refused of [{ kind: 'throttled', message: 'busy' } as const, { ...NO_TEAM, status: 403 }]) {
+      const disk = diskOf(CHANNELS);
+      const done = await createSplitTeams({ files: disk, kbRoot: 'kb', chosen: storeOf(), teams: teamsOf({ failChannelsOf: { 'team-2': refused } }) })();
+      outcomes.push([channelsIn(disk), done.ok && done.value[0]?.line.includes('separated in a later run')]);
+    }
+    expect(outcomes).toEqual([
+      [['c1', 'c2', 'c3', 'c4'], true],
+      [['c1', 'c3'], false],
+    ]);
   });
 });
 

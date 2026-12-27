@@ -1073,9 +1073,9 @@ Four things are not covered:
   Version 0.3.0 has the same moment, only without the time for the copy.
 - A prune deletes a note with your words in it (see Prune old notes).
 
-Do not change the values in the head of a note. In the posts of a Teams channel, a word that you write behind `team_id:`
-makes ask-marcel-office-sync take the channel for one of another team. Microsoft knows no such team, so `update` ends with
-exit code 3, most often on two days, and names the team. New posts still come, and your word is in `_archive/`.
+Do not change the values in the head of a note: ask-marcel-office-sync uses some of them to know what a note is of.
+A word that you write behind `team_id:` in a post of a Teams channel does no harm. When a team still has the channel,
+the channel stays with it, whatever its notes say. Your word stays until the post is written again, and goes to `_archive/` then.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
