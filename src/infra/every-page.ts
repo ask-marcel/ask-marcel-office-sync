@@ -50,8 +50,10 @@ const itemsOf = (page: unknown): ReadonlyArray<unknown> => (isRecord(page) ? ent
 type PageRead<T> = (page: unknown) => Promise<Result<T, DriveReaderError>>;
 
 // The pages from one request on, each read as it comes, so a long list is not held twice in memory.
-// The `seen` set ends a link that points back at a page already read.
-const pagesFrom = async <T>(call: MarcelCall, request: PageRequest, source: string, read: PageRead<T>): Promise<Result<ReadonlyArray<T>, DriveReaderError>> => {
+// The `seen` set ends a link that points back at a page already read: the pages are cut short there.
+type Pages<T> = { readonly pages: ReadonlyArray<T>; readonly cutShort: boolean };
+
+const pagesFrom = async <T>(call: MarcelCall, request: PageRequest, source: string, read: PageRead<T>): Promise<Result<Pages<T>, DriveReaderError>> => {
   const pages: T[] = [];
   const seen = new Set<string>();
   let next: { readonly name: string; readonly params: Record<string, string> } | undefined = request;
@@ -63,10 +65,16 @@ const pagesFrom = async <T>(call: MarcelCall, request: PageRequest, source: stri
     if (!page.ok) return page;
     pages.push(page.value);
     const link = nextOf(answered.value);
-    next = link === undefined || seen.has(link) ? undefined : { name: 'next-page', params: { url: link, ...request.onward } };
+    if (link !== undefined && seen.has(link)) return ok({ pages, cutShort: true });
+    next = link === undefined ? undefined : { name: 'next-page', params: { url: link, ...request.onward } };
     if (link !== undefined) seen.add(link);
   }
-  return ok(pages);
+  return ok({ pages, cutShort: false });
+};
+
+const wholeOf = <T>(read: Result<Pages<T>, DriveReaderError>): Result<ReadonlyArray<T>, DriveReaderError> => {
+  if (!read.ok) return read;
+  return ok(read.value.pages);
 };
 
 const itemsRead: PageRead<ReadonlyArray<unknown>> = async (page) => ok(itemsOf(page));
@@ -81,7 +89,7 @@ const withInnerLists = async (call: MarcelCall, entry: unknown, source: string):
   for (const key of Object.keys(entry).filter((name) => name.endsWith(NEXT_LINK))) {
     const url = cursorAt(entry, key);
     if (url === undefined) continue;
-    const rest = await pagesFrom(call, { name: 'next-page', params: { url } }, source, itemsRead);
+    const rest = wholeOf(await pagesFrom(call, { name: 'next-page', params: { url } }, source, itemsRead));
     if (!rest.ok) return rest;
     const list = key.slice(0, -NEXT_LINK.length);
     whole = {
@@ -127,15 +135,20 @@ const withWholeEntries = async (page: unknown, read: ReadEntry): Promise<Result<
   return ok({ ...page, value });
 };
 
-// Every page of a list, first to last, as `read` makes each one. One page refused is the whole read
-// refused, never the pages before it: half a list reads as a list whose other half is gone.
-export const everyPage = async <T>(call: MarcelCall, request: PageRequest, read: (page: unknown) => T): Promise<Result<ReadonlyArray<T>, DriveReaderError>> => {
+// The pages of a list of changes, with `cutShort` when a page came twice. What such a list does not name is not gone
+// for that, so the pages before are good: its reader hands on `cutShort`, and its source says so.
+export const everyPageOfChanges = async <T>(call: MarcelCall, request: PageRequest, read: (page: unknown) => T): Promise<Result<Pages<T>, DriveReaderError>> => {
   const readEntry: ReadEntry = request.innerRefusal === 'entry' ? costingItself(call, request.name) : async (entry) => withInnerLists(call, entry, request.name);
   return pagesFrom(call, request, request.name, async (page) => {
     const whole = await withWholeEntries(page, readEntry);
     return whole.ok ? ok(read(whole.value)) : whole;
   });
 };
+
+// Every page of a list, first to last, as `read` makes each one. One page refused is the
+// whole read refused, never the pages before it: half a list reads as a list whose other half is gone.
+export const everyPage = async <T>(call: MarcelCall, request: PageRequest, read: (page: unknown) => T): Promise<Result<ReadonlyArray<T>, DriveReaderError>> =>
+  wholeOf(await everyPageOfChanges(call, request, read));
 
 // Every entry of a list, across its pages, as `parse` reads it. One it cannot read is passed over.
 export const everyEntry = async <T>(call: MarcelCall, request: PageRequest, parse: (entry: unknown) => T | undefined): Promise<Result<ReadonlyArray<T>, DriveReaderError>> => {

@@ -159,6 +159,16 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     expect(recorded[1]?.params).toEqual({ url: 'https://graph.microsoft.com/v1.0/page2?$skiptoken=s' });
   });
 
+  it('a delta that gives a page twice says that it is cut short, and has no cursor', async () => {
+    const looping = ok({ value: [POST], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
+    const { reader } = readerFor({ 'list-team-channel-messages-delta': [looping], 'next-page': [looping] });
+
+    const delta = await reader.postsDelta('team-1', 'c', undefined);
+
+    expect(delta.ok && delta.value.cutShort).toBe(true);
+    expect(delta.ok && 'deltaLink' in delta.value).toBe(false);
+  });
+
   it('a cursor pointing back at itself ends the paging rather than looping on it forever', async () => {
     const looping = ok({ value: [POST], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
     const { reader, recorded } = readerFor({ 'list-team-channel-messages-delta': [looping], 'next-page': [looping] });

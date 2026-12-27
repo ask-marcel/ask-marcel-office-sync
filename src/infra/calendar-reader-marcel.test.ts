@@ -42,6 +42,16 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(later).toEqual({ ok: true, value: { changes: [{ id: 'gone', removed: true }], deltaLink: 'https://graph.microsoft.com/v1.0/x?$deltatoken=def' } });
   });
 
+  it('a delta that gives a page twice hands on what it brought, says that it is cut short, and has no cursor', async () => {
+    const looping = ok({ value: [CHANGE], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
+    const loop = readerFor({ 'list-calendar-events-delta': [looping], 'next-page': [looping] });
+
+    const delta = await loop.reader.eventsDelta(undefined);
+
+    expect(delta).toMatchObject({ ok: true, value: { changes: [{ id: 'AAMkAGI-event' }, { id: 'AAMkAGI-event' }], cutShort: true } });
+    expect(delta.ok && 'deltaLink' in delta.value).toBe(false);
+  });
+
   it('a delta answered a page at a time is followed to its end, a cursor pointing at itself ends it, and a failing page fails the read', async () => {
     const paged = readerFor({
       'list-calendar-events-delta': [ok({ value: [CHANGE], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/page2?%24skiptoken=s' })],

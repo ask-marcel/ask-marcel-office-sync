@@ -5,7 +5,7 @@ import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment } from '../use-cases/ports/calendar-reader.ts';
 import { convertedText, fileAttachmentOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
-import { everyPage, everyEntry } from './every-page.ts';
+import { everyEntry, everyPageOfChanges } from './every-page.ts';
 import { readString } from './mail-reader-marcel.ts';
 
 // The delta takes a page size and nothing else, and answers `id, type, start, end` per event, so
@@ -57,15 +57,16 @@ export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: Co
     // standing past events nobody has read. The page size goes with each page.
     eventsDelta: async (cursor) => {
       const onward = { top: PAGE_SIZE };
-      const pages = await everyPage(
+      const read = await everyPageOfChanges(
         call,
         cursor === undefined ? { name: 'list-calendar-events-delta', params: { top: PAGE_SIZE }, onward } : { name: 'next-page', params: { url: cursor, top: PAGE_SIZE }, onward },
         parseEventDelta
       );
-      if (!pages.ok) return pages;
-      const changes = pages.value.flatMap((page) => page.changes);
-      const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
-      return ok(deltaLink === undefined ? { changes } : { changes, deltaLink });
+      if (!read.ok) return read;
+      const { pages, cutShort } = read.value;
+      const changes = pages.flatMap((page) => page.changes);
+      const deltaLink = pages.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
+      return ok({ changes, ...(deltaLink === undefined ? {} : { deltaLink }), ...(cutShort ? { cutShort } : {}) });
     },
     event: async (eventId) => {
       const raw = await call('get-calendar-event', { eventId, select: EVENT_FIELDS });
