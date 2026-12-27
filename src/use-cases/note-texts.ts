@@ -1,4 +1,4 @@
-import { NOTE_TEXTS_FILE, contentCode, parseNoteTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
+import { NOTE_TEXTS_FILE, contentCode, parseNoteTexts, parseToldTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -17,6 +17,12 @@ export type NoteTexts = {
   // The text goes with the note. One that goes to the archive can come back when the write after it is refused.
   readonly moved: (from: string, to: string) => Promise<void>;
   readonly removed: (path: string) => Promise<void>;
+  // Whether a run that ended named the copy of this text already.
+  readonly isTold: (path: string, held: Content) => Promise<boolean>;
+  // The disk did not let this text go, and this run has named its copy. It counts from `settleTold` on: a run that does not
+  // come to its end told nobody.
+  readonly tell: (path: string, held: Content) => void;
+  readonly settleTold: () => Promise<void>;
   // Saves what is new, at the end of a source or of a run.
   readonly save: () => Promise<void>;
 };
@@ -31,6 +37,7 @@ export type NoteTextsDeps = {
 type Held = {
   readonly path: string;
   readonly texts: Map<string, string>;
+  readonly told: Map<string, string>;
   // Notes that are not there any more. They leave the record at the end of the source.
   readonly gone: Set<string>;
   // The disk did not give the record. It is not written over in this run: the next one can read it again.
@@ -43,6 +50,7 @@ const ARCHIVE = '_archive';
 
 export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): NoteTexts => {
   const records = new Map<string, Promise<Held>>();
+  const telling = new Map<string, string>();
   const read = async (folder: string): Promise<Held> => {
     const path = [kbRoot, ...(folder === '' ? [] : [folder]), NOTE_TEXTS_FILE].join('/');
     const text = await files.readText(path);
@@ -51,6 +59,7 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     return {
       path,
       texts: new Map(text.ok ? parseNoteTexts(text.value) : []),
+      told: new Map(text.ok ? parseToldTexts(text.value) : []),
       gone: new Set(),
       isRefused,
       isNew: false,
@@ -64,8 +73,8 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     return { record: await record, note };
   };
   // The folder of a renamed source is empty, and a record of nothing must not make it anew.
-  const isNeedless = async ({ path, texts }: Held): Promise<boolean> => {
-    if (texts.size > 0) return false;
+  const isNeedless = async ({ path, texts, told }: Held): Promise<boolean> => {
+    if (texts.size + told.size > 0) return false;
     const there = await files.readText(path);
     return !there.ok && there.error.kind === 'not-found';
   };
@@ -73,7 +82,7 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     if (!record.isNew || record.isRefused || (await isNeedless(record))) return;
     record.isNew = false;
     record.savedAt = now();
-    const written = await files.writeText(record.path, serializeNoteTexts(record.texts));
+    const written = await files.writeText(record.path, serializeNoteTexts(record.texts, record.told));
     if (written.ok) return;
     record.isNew = true;
     logger.warn('note-texts.unsaved', {
@@ -84,6 +93,8 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
   const put = async (path: string, written: string): Promise<void> => {
     const { record, note } = await at(path);
     record.gone.delete(note);
+    telling.delete(path);
+    if (record.told.delete(note)) record.isNew = true;
     if (record.texts.get(note) !== written) {
       record.texts.set(note, written);
       record.isNew = true;
@@ -94,7 +105,7 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
   const removed = async (path: string): Promise<void> => {
     if (!isKept(path)) return;
     const { record, note } = await at(path);
-    if (record.texts.has(note)) record.gone.add(note);
+    if (record.texts.has(note) || record.told.has(note)) record.gone.add(note);
   };
   return {
     whose: async (path, held) => {
@@ -114,10 +125,25 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
       after.record.gone.delete(after.note);
     },
     removed,
+    isTold: async (path, held) => {
+      const { record, note } = await at(path);
+      return record.told.get(note) === contentCode(held);
+    },
+    tell: (path, held) => {
+      if (isKept(path)) telling.set(path, contentCode(held));
+    },
+    settleTold: async () => {
+      for (const [path, code] of telling) {
+        const { record, note } = await at(path);
+        record.isNew ||= record.told.get(note) !== code;
+        record.told.set(note, code);
+      }
+      telling.clear();
+    },
     save: async () => {
       for (const one of records.values()) {
         const record = await one;
-        for (const note of record.gone) if (record.texts.delete(note)) record.isNew = true;
+        for (const note of record.gone) for (const hashes of [record.texts, record.told]) if (hashes.delete(note)) record.isNew = true;
         record.gone.clear();
         await saveOne(record);
       }

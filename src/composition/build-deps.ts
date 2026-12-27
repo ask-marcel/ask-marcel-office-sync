@@ -854,6 +854,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     openChangeLog,
     openProblemLog: createOpenProblemLog({ appendText: runFolders.appendText, onDisk, kbRoot: config.kbRoot }),
     writeProblems,
+    recorded: texts.settleTold,
     prune,
     pruneView: PRUNE_VIEW,
   });

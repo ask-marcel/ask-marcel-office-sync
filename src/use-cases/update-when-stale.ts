@@ -42,6 +42,8 @@ export type UpdateWhenStaleDeps = {
   readonly prompt: Prompt;
   readonly view: Pick<PickerView, 'stillFresh' | 'changeFile' | 'problemFile'>;
   readonly kbRoot: string;
+  // The record of this run is on the disk, so what it names is told.
+  readonly recorded?: () => Promise<void>;
   // The file naming each item the run changed, under the start time of the run, written as it goes.
   readonly openChangeLog: OpenChangeLog;
   // The file naming each item the run could not get, in the same folder: written as the sources go, so
@@ -106,7 +108,8 @@ const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, 
 const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, ended: Ended): Promise<void> => {
   if (input.dryRun || (!isFullUpdate(input) && ended.ran.length === 0)) return;
   const written = await deps.files.writeText(recordPath(deps), await recordAfter(deps, input, ended));
-  if (!written.ok) deps.logger.warn('lastUpdate.unkept', { cause: written.error.kind });
+  if (written.ok) await deps.recorded?.();
+  else deps.logger.warn('lastUpdate.unkept', { cause: written.error.kind });
 };
 
 type Synced = { readonly synced: Awaited<ReturnType<RunSync>>; readonly left: WriteProblemFileInput };
