@@ -6,17 +6,30 @@ export const mendedRemark = (count: number, source: string): string | undefined 
     : `${count} files of ${source}, copied before, lacked a part of their text or could not be read well. They were read again.`;
 };
 
+// The tables that stay as an earlier version cut them, told one time. Each is tried again as any file that could not be read.
+export const cutCellsRemark = (paths: ReadonlyArray<string>, source: string): string | undefined => {
+  if (paths.length === 0) return undefined;
+  const told = paths.join(', ');
+  return paths.length === 1
+    ? `1 CSV file of ${source}, copied before, could not be read again. The columns and the numbers in its note can be wrong: ${told}`
+    : `${paths.length} CSV files of ${source}, copied before, could not be read again. The columns and the numbers in their notes can be wrong: ${told}`;
+};
+
 // `carriedMended` is true when the mails that a zip or a saved mail of a source carried were looked through one time,
-// and `cutAsked` when the files whose card lacks a part were asked for again. Absent from a state of an older version.
+// and `cutAsked` when the files whose card lacks a part were asked for again. `cellsAsked` is true when tables cut at the wrong places
+// were found and asked for again. Absent from a state of an older version.
 // Additive, so the version of a state stays.
 export type CarriedMark = {
   readonly carriedMended?: boolean;
   readonly cutAsked?: boolean;
+  readonly cellsAsked?: boolean;
 };
 
 export const CARRIED_MENDED: CarriedMark = { carriedMended: true };
 
 export const CUT_ASKED: CarriedMark = { cutAsked: true };
+
+export const CELLS_ASKED: CarriedMark = { cellsAsked: true };
 
 // A source that this version copies from its start has nothing that an older version left.
 export const NOTHING_TO_MEND: CarriedMark = { ...CARRIED_MENDED, ...CUT_ASKED };
@@ -24,6 +37,7 @@ export const NOTHING_TO_MEND: CarriedMark = { ...CARRIED_MENDED, ...CUT_ASKED };
 export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMark => ({
   ...(raw['carriedMended'] === true ? CARRIED_MENDED : {}),
   ...(raw['cutAsked'] === true ? CUT_ASKED : {}),
+  ...(raw['cellsAsked'] === true ? CELLS_ASKED : {}),
 });
 
 // The day folders of the archive that hold these copies.

@@ -2,9 +2,11 @@ import type { ChatsState } from './chat-state.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { unpackedArchivesIn } from './carried-mails.ts';
 import { extensionOf } from './conversion-plan.ts';
+import { hasCutCells } from './cut-cells.ts';
 import { withoutFrontMatter } from './front-matter.ts';
 import { largeSheets, oldLosses } from './library-hints.ts';
 import { textOfLinked } from './link-card.ts';
+import { olderForm } from './mail-state.ts';
 import type { AttachmentRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
 import { holdsRawHtml } from './saved-mail.ts';
 import { textOfStored } from './thread-card.ts';
@@ -23,17 +25,19 @@ export const cardsOf = (files: ReadonlyArray<string>): ReadonlyArray<string> => 
 
 export const fileOf = (card: string): string => card.slice(0, -'.md'.length);
 
+const isMisread = (card: string, text: string): boolean => hasWrongLetters(fileOf(card), text) || hasCutCells(fileOf(card), text);
+
 // Version 0.3.0 left a part of a file out of its card and kept nothing else that holds it: the mails that a mail
 // quoted, or the table of a CSV. A workbook is beside its card, so nothing of it is lost. Of a saved mail it lost the
 // text files, and no card shows that, so each one counts. Of one in a meeting it lost none. A table or a page that it
-// read in the wrong character set lacks its letters.
+// read in the wrong character set lacks its letters, and one that it cut at the wrong places has wrong numbers.
 export const lacksPart = (card: string, text: string, files: ReadonlySet<string>): boolean => {
   const losses = oldLosses(text);
   return (
     (extensionOf(fileOf(card)) === 'eml' && !IN_A_MEETING.test(card)) ||
     losses.includes('quoted') ||
     (losses.includes('table') && !files.has(fileOf(card))) ||
-    hasWrongLetters(fileOf(card), text)
+    isMisread(card, text)
   );
 };
 
@@ -44,8 +48,7 @@ const broughtBy = (card: string, held: ReadonlyArray<string>): number => {
   return new Set(held.filter((path) => path.startsWith(folder) && !path.endsWith('.md') && !path.slice(folder.length).includes('/'))).size;
 };
 
-const showsLoss = (card: string, text: string): boolean =>
-  oldLosses(text).length > 0 || [textOfStored(text), textOfLinked(text)].some(holdsRawHtml) || hasWrongLetters(fileOf(card), text);
+const showsLoss = (card: string, text: string): boolean => oldLosses(text).length > 0 || [textOfStored(text), textOfLinked(text)].some(holdsRawHtml) || isMisread(card, text);
 
 export type CardRead = { readonly card: string; readonly before: string; readonly now: string };
 export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: ReadonlyArray<string> };
@@ -55,9 +58,7 @@ export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: 
 // version also names the files of each saved mail.
 export const isRepaired = ({ card, before, now }: CardRead, held: HeldFiles): boolean => {
   const isBetter = showsLoss(card, before) && withoutFrontMatter(now) !== withoutFrontMatter(before);
-  return (
-    (isBetter || broughtBy(card, held.now) > broughtBy(card, held.before)) && oldLosses(now).length === 0 && largeSheets(now).length === 0 && !hasWrongLetters(fileOf(card), now)
-  );
+  return (isBetter || broughtBy(card, held.now) > broughtBy(card, held.before)) && oldLosses(now).length === 0 && largeSheets(now).length === 0 && !isMisread(card, now);
 };
 
 const ATTACHED = '/_attachments/';
@@ -80,6 +81,13 @@ const withoutVersions = (versions: Versions | undefined, links: Versions | undef
   const names = new Set(linked.map((card) => fileOf(card.slice(card.lastIndexOf('/') + 1))));
   const keys = new Set(Object.entries(links ?? {}).flatMap(([key, name]) => (names.has(name) ? [key] : [])));
   return keys.size < names.size ? {} : Object.fromEntries(Object.entries(versions).filter(([key]) => !keys.has(key)));
+};
+
+// Whether no version of a linked document is on record since its card was asked for again.
+const isUnpulled = (card: string, versions: Versions | undefined, links: Versions | undefined): boolean => {
+  if (!card.includes('/_linked/')) return false;
+  const name = fileOf(card.slice(card.lastIndexOf('/') + 1));
+  return !Object.entries(links ?? {}).some(([key, held]) => held === name && versions?.[key] !== undefined);
 };
 
 const cutIn = (files: ReadonlyArray<string>, cards: ReadonlySet<string>): ReadonlyArray<string> => cardsOf(files).filter((card) => cards.has(card));
@@ -115,6 +123,19 @@ export const threadsAskedAgain = <S extends Threads>(state: S, cards: ReadonlySe
     retry: without(state.retry, new Set(again.map(([threadId]) => threadId))),
   };
 };
+
+// Which of these cards still wait for their file after a sync.
+export const threadsStillAsked = ({ threads, attachments }: Threads, cards: ReadonlySet<string>): ReadonlyArray<string> => {
+  const lost = new Set(Object.values(attachments).flatMap((record) => (record.lost === undefined ? [] : [cardOf(record)])));
+  return Object.values(threads).flatMap((thread) =>
+    cutIn([...(thread.files ?? []), ...thread.attachments], cards).filter((card) => olderForm(thread) || lost.has(card) || isUnpulled(card, thread.linkedVersions, thread.links))
+  );
+};
+
+export const daysStillAsked = (state: ChatsState, cards: ReadonlySet<string>): ReadonlyArray<string> =>
+  Object.values(state.chats)
+    .flatMap((chat) => Object.values(chat.days))
+    .flatMap((day) => cutIn(day.held ?? [], cards).filter((card) => day.hash === '' || isUnpulled(card, day.versions, day.links)));
 
 // The same for the chats: a day of these cards is made again, so its chat is read back to it.
 export const chatsAskedAgain = (state: ChatsState, cards: ReadonlySet<string>): ChatsState => {
