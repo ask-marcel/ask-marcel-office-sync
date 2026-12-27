@@ -10,12 +10,28 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+This version repairs places where 0.4.0 took a part for the whole, failed for days, or said something that was not true. And it
+keeps the addresses of the people in your chats and meetings, since two people can have one name.
+
+### How to update from 0.4.0
+
+- Install it and run `ask-marcel-office-sync update` as usual. Nothing is downloaded again for this version, and no setting changes.
+- The first update writes the file with the people of your chats. The file for the meetings fills up from then on, when a meeting is
+  new or changes.
+- What went to `_archive/` before because of a list that was not whole stays there. When a day of a chat or a task is missing at its
+  place, look for it in `_archive/`.
+- When you have two folders of one source, because it got another name at Microsoft, both stay. The README says which one to delete.
+- **From 0.3.0:** first read `How to update from 0.3.0` and `Known limits` under 0.4.0. They are true for this version too.
+
 ### Changes for callers
 
 - When Microsoft gives the same page of a list two times, the source is named as failed and the run ends with exit code 3. Until now
   the run took the part as the full list and said nothing.
 - The sentence of a repair on the screen and in the report has new words: "1 note was written again, and somebody may have written in the
   old one" (it was "1 note in which somebody had written was written again").
+- The output of a prune can have one more line, `leftover files`.
+- Two new files hold names and mail addresses: `Chats/_meta/people.jsonl` and `Calendar/_meta/people.jsonl`. Remember them when you
+  share a copy.
 
 ### New
 
@@ -45,6 +61,22 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 - A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.
   Until now it got a second folder, and both were kept up to date. When you have two already, both stay.
+
+### Known limits
+
+The limits of 0.4.0 are still there, except these:
+
+- A source with another name that you choose again is not copied a second time any more.
+- A word behind `team_id:` makes `update` fail only when the team is gone, as written above.
+- The untrue sentence about words that nobody had written is gone.
+- A file or a list called `_index` or `_board` is no problem. We looked again: such a file with no ending is not copied at all, since
+  the tool does not know its type, and the note of such a list gets a copy like any other.
+
+New ones:
+
+- When Microsoft gives the same page two times at each run, that chat, plan or list gets nothing new until it stops. Each run says it.
+- A chat that Teams does not list, and a meeting whose note was not written again since 0.4.0, have no line with their people.
+- If you go back to 0.4.0, the two files with the people stay as they are and get old.
 
 ## 0.4.0 (2026-12-27)
 
