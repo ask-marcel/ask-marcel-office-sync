@@ -206,8 +206,9 @@ describe('a word that somebody wrote behind `team_id:` in a note', () => {
     disk.written.set('kb/Teams/Leads/Sales/Other.md', '---\nteam_id: team-2\n---\n');
     const busy = { kind: 'transient', message: 'busy' } as const;
 
-    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf({ failChannelsOf: { 'team-1': NO_TEAM, 'my own word': busy } }) })();
+    const done = await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf({ failChannelsOf: { 'team-1': NO_TEAM, 'my own word': busy } }) })();
 
+    expect(done.ok ? done.value.map(({ line }) => line) : []).toEqual([expect.stringContaining('separated in a later run')]);
     expect(channelsIn(disk)).toEqual(['c1', 'c2']);
     expect(chosen.held().sources).toStrictEqual([]);
   });
