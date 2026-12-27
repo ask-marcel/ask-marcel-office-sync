@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { ChannelPost } from '../domain/channel-post.ts';
 import { freeSegment } from '../domain/kb-path.ts';
 import { emptyTeamState, serializeTeamState, withChannelCursor, withPost } from '../domain/team-state.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
@@ -306,6 +307,27 @@ describe('syncing the channels of a Microsoft Team', () => {
     expect(done.notes.failed).toEqual([{ path: 'General/Post a', reason: 'cannot render a' }]);
     expect(stateOf(done.files).channels[GENERAL.id]?.deltaLink).toBeUndefined();
     expect(stateOf(done.files).channels[GENERAL.id]?.posts['b']).toBeDefined();
+  });
+
+  it('a channel whose list gave a page twice files what it brought, says so, puts no post aside and keeps no cursor', async () => {
+    const first = await run();
+    const stored = JSON.parse(first.files.written.get(STATE_PATH) ?? '') as StoredState;
+    const texts = Object.fromEntries([
+      ...first.files.written,
+      [STATE_PATH, JSON.stringify({ ...stored, channels: { [GENERAL.id]: { ...stored.channels[GENERAL.id], deltaLink: undefined } } })],
+    ]);
+
+    const cut = await run({ reader: { posts: { [GENERAL.id]: [post('c', '2026-09-09T09:00:00Z')] }, cutShort: [GENERAL.id] }, files: { texts } });
+
+    expect(cut.summary).toMatchObject({ converted: 1, archived: 0, failed: 1 });
+    expect(cut.notes.failed).toEqual([
+      {
+        path: 'General',
+        reason: 'Microsoft gave the same page of the list two times, so only a part was read. Nothing was taken as deleted for that, and the next run asks again',
+      },
+    ]);
+    expect(Object.keys(stateOf(cut.files).channels[GENERAL.id]?.posts ?? {}).toSorted(compareText)).toEqual(['a', 'b', 'c']);
+    expect(stateOf(cut.files).channels[GENERAL.id]?.deltaLink).toBeUndefined();
   });
 
   // Three runs on the same version of a post, then it is left alone until it changes: the channel's

@@ -6,7 +6,8 @@ export type CalendarReaderError = DriveReaderError;
 
 // What changed in the calendar since the cursor, or the whole calendar without one. Followed to its
 // end before it is handed back, so the cursor that comes with it stands for all of it.
-export type EventsDelta = { readonly changes: ReadonlyArray<EventChange>; readonly deltaLink?: string };
+// `cutShort` says that a page came twice: this is a part of it, and no cursor comes with it.
+export type EventsDelta = { readonly changes: ReadonlyArray<EventChange>; readonly deltaLink?: string; readonly cutShort?: boolean };
 
 // A file an event carries.
 export type EventAttachment = { readonly id: string; readonly name: string; readonly contentType: string; readonly size: number };
