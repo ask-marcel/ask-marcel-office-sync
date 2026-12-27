@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'bun:test';
+import { err, ok } from '../domain/result.ts';
+import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { withFolders } from '../test-helpers/whole-copy-world.ts';
+import { createNoteTexts } from './note-texts.ts';
+import type { NoteTexts } from './note-texts.ts';
+import { createOwnWords, removeOwn } from './own-words.ts';
+import type { OwnWords } from './own-words.ts';
+import type { Files, RemoveFile } from './ports/files.ts';
+
+const NOTE = 'kb/Mailbox/threads/t1/a.md';
+const TABLE = 'kb/Mailbox/threads/t1/_attachments/a.xlsx';
+const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+type Over = { readonly files: FilesFake; readonly texts: NoteTexts; readonly words: OwnWords; readonly removed: string[]; readonly remove: RemoveFile };
+
+const over = async (texts: Readonly<Record<string, string>>, disk: (files: FilesFake) => Files = (files) => files): Promise<Over> => {
+  const files = withFolders(createFilesFake({ texts }));
+  const seen = disk(files);
+  const record = createNoteTexts({ files: seen, kbRoot: 'kb', withArchive: true, logger: createLoggerFake(), now: () => 0 });
+  const removed: string[] = [];
+  const remove: RemoveFile = async (path) => {
+    removed.push(path);
+    files.written.delete(path);
+    return ok(undefined);
+  };
+  return { files, texts: record, words: createOwnWords({ files: seen, texts: record, kbRoot: 'kb' }), removed, remove };
+};
+
+describe('what a prune asks of a file before it deletes it', () => {
+  it('is whether it is the last text of this tool, and it says so of a note and of another file', async () => {
+    const { files, texts, words } = await over({ [NOTE]: 'one\n' });
+    files.binary.set(TABLE, bytes('1,2'));
+    expect([await words.judge(NOTE), await words.judge(TABLE)]).toEqual(['unknown', 'unknown']);
+
+    await texts.wrote(NOTE, 'one\n');
+    await texts.wrote(TABLE, bytes('1,2'));
+    expect([await words.judge(NOTE), await words.judge(TABLE)]).toEqual(['own', 'own']);
+
+    files.written.set(NOTE, 'one\nAsk Ben.\n');
+    files.binary.set(TABLE, bytes('1,3'));
+    expect([await words.judge(NOTE), await words.judge(TABLE)]).toEqual(['changed', 'changed']);
+  });
+
+  it('is nothing for a file that is gone, and one that does not read is not known', async () => {
+    const { words } = await over({}, (files) => ({
+      ...files,
+      readText: async (path) => (path === NOTE ? err({ kind: 'read-failed', path, message: 'no rights' }) : files.readText(path)),
+    }));
+
+    expect([await words.judge(NOTE), await words.judge('kb/Mailbox/threads/t1/b.md')]).toEqual(['unknown', 'gone']);
+  });
+});
+
+describe('an old copy in the archive', () => {
+  const at = (day: string): string => `kb/_archive/${day}/Mailbox/threads/t1/a.md`;
+
+  it('can go when the same text stands in its note, in what a prune kept, or in a newer copy', async () => {
+    for (const other of [NOTE, at('kept'), at('2026-09-11'), at('2026-09-10-2')]) {
+      const { words } = await over({ [at('2026-09-10')]: 'mine', [other]: 'mine' });
+      expect([other, await words.judge(at('2026-09-10'))]).toEqual([other, 'own']);
+    }
+  });
+
+  it('does not count on a file that a dry run would have deleted before it', async () => {
+    const { words } = await over({ [at('2026-09-10')]: 'mine', [NOTE]: 'mine' });
+    words.wouldGo([NOTE]);
+    expect(await words.judge(at('2026-09-10'))).toBe('unknown');
+  });
+
+  it('stays when only an older copy has its text, or the others have another one, so one of equal copies always stays', async () => {
+    const { words } = await over({ [at('2026-09-10')]: 'mine', [at('2026-09-11')]: 'mine', [at('2026-09-12')]: 'other', [NOTE]: 'new' });
+
+    expect([await words.judge(at('2026-09-10')), await words.judge(at('2026-09-11'))]).toEqual(['own', 'unknown']);
+  });
+
+  it('is of this tool alone when the note went there as the tool had written it, and not when somebody had changed it', async () => {
+    const { files, texts, words } = await over({ [at('2026-09-10')]: 'one\n' });
+    await texts.wrote(NOTE, 'one\n');
+    await texts.moved(NOTE, at('2026-09-10'));
+    expect(await words.judge(at('2026-09-10'))).toBe('own');
+
+    files.written.set(at('2026-09-10'), 'one\nAsk Ben.\n');
+    expect(await words.judge(at('2026-09-10'))).toBe('changed');
+  });
+
+  it('that is a table can go when the same bytes stand in a newer copy', async () => {
+    const { files, words } = await over({ 'kb/_archive/2026-09-11/x.md': '' });
+    files.binary.set('kb/_archive/2026-09-10/a.xlsx', bytes('1,2'));
+    expect(await words.judge('kb/_archive/2026-09-10/a.xlsx')).toBe('unknown');
+    files.binary.set('kb/_archive/2026-09-11/a.xlsx', bytes('1,2'));
+    expect(await words.judge('kb/_archive/2026-09-10/a.xlsx')).toBe('own');
+  });
+});
+
+describe('the files that a prune keeps', () => {
+  const B = 'kb/Mailbox/threads/t1/b.md';
+
+  it('go together to the first folder that has none of them', async () => {
+    const { files, words } = await over({ [NOTE]: 'mine', [B]: 'mine too', 'kb/_archive/kept/Mailbox/threads/t1/b.md': 'before' });
+    const kept = await words.keepAside([NOTE, B]);
+
+    expect(kept).toEqual(ok(['kb/_archive/kept-2/Mailbox/threads/t1/a.md', 'kb/_archive/kept-2/Mailbox/threads/t1/b.md']));
+    expect([files.written.has(NOTE), files.written.has(B)]).toEqual([false, false]);
+    expect(files.written.get('kb/_archive/kept-2/Mailbox/threads/t1/b.md')).toBe('mine too');
+  });
+
+  it('all come back when the disk does not let one of them go', async () => {
+    const { files, words } = await over({ [NOTE]: 'mine', [B]: 'mine too' }, (disk) => ({
+      ...disk,
+      move: async (from, to) => (from === B ? err({ kind: 'write-failed', path: from, message: 'held open' }) : disk.move(from, to)),
+    }));
+
+    expect((await words.keepAside([NOTE, B])).ok).toBe(false);
+    expect([...files.written]).toEqual([
+      [B, 'mine too'],
+      [NOTE, 'mine'],
+    ]);
+  });
+
+  it('leave the record of the texts, and a page about the folder is written one time only', async () => {
+    const { files, texts, words } = await over({ [NOTE]: 'mine', [B]: 'mine too' });
+    await texts.wrote(NOTE, 'one\n');
+    await texts.wrote('kb/Mailbox/_index.md', 'index\n');
+    await words.keepAside([NOTE]);
+    await texts.save();
+    expect(files.written.get('kb/Mailbox/.note-texts.json')).not.toContain('a.md');
+    expect(files.written.get('kb/_archive/kept/_about.md')).toStartWith('# Old notes with your own words\n');
+
+    files.written.set('kb/_archive/kept/_about.md', 'My page.');
+    await words.keepAside([B]);
+    expect(files.written.get('kb/_archive/kept/_about.md')).toBe('My page.');
+  });
+
+  it('are none when there is nothing to keep, and then no folder is made', async () => {
+    const { files, words } = await over({});
+    expect(await words.keepAside([])).toEqual(ok([]));
+    expect(files.written.size).toBe(0);
+  });
+});
+
+describe('a delete, whoever asks for it', () => {
+  it('takes a text of this tool, a file that is gone, and what a stopped run left of a write', async () => {
+    const { files, texts, words, removed, remove } = await over({ [NOTE]: 'one\n' });
+    await texts.wrote(NOTE, 'one\n');
+    const left = `${NOTE}.~00ff00`;
+    files.written.set(left, 'half');
+    for (const path of [NOTE, 'kb/Mailbox/none.md', left]) expect(await removeOwn(words, remove, path)).toEqual(ok(undefined));
+
+    expect(removed).toEqual([NOTE, 'kb/Mailbox/none.md', left]);
+  });
+
+  it('moves a note that somebody changed a moment ago, or of which nothing is known', async () => {
+    const { files, words, removed, remove } = await over({ [NOTE]: 'mine' });
+    expect(await removeOwn(words, remove, NOTE)).toEqual(ok(undefined));
+
+    expect(removed).toStrictEqual([]);
+    expect(files.written.get('kb/_archive/kept/Mailbox/threads/t1/a.md')).toBe('mine');
+  });
+
+  it('fails when such a note could not be moved, so a later run tries again', async () => {
+    const { files, words, removed, remove } = await over({ [NOTE]: 'mine' }, (disk) => ({
+      ...disk,
+      move: async (from) => err({ kind: 'write-failed', path: from, message: 'held open' }),
+    }));
+
+    expect(await removeOwn(words, remove, NOTE)).toEqual(err({ kind: 'write-failed', path: NOTE, message: 'held open' }));
+    expect([removed, files.written.get(NOTE)]).toEqual([[], 'mine']);
+  });
+
+  it('leaves a copy in the archive where it is when somebody may have written in it', async () => {
+    const copy = 'kb/_archive/2026-09-10/a.md';
+    const { files, words, removed, remove } = await over({ [copy]: 'mine' });
+    expect(await removeOwn(words, remove, copy)).toEqual(ok(undefined));
+
+    expect(removed).toStrictEqual([]);
+    expect([...files.written.keys()]).toEqual([copy]);
+  });
+
+  const older = 'kb/_archive/2026-09-10/a.md';
+  const newer = 'kb/_archive/2026-09-12/a.md';
+
+  it('deletes a copy whose text stood in a newer copy, also when that one is deleted first', async () => {
+    const { texts, words, removed, remove } = await over({ [older]: 'one\n', [newer]: 'one\n' });
+    await texts.wrote(newer, 'one\n');
+    expect([await words.judge(newer), await words.judge(older)]).toEqual(['own', 'own']);
+    for (const path of [newer, older]) await removeOwn(words, remove, path);
+
+    expect(removed).toEqual([newer, older]);
+  });
+
+  it('leaves such a copy when somebody wrote in it since', async () => {
+    const { files, words, removed, remove } = await over({ [older]: 'one\n', [newer]: 'one\n' });
+    await words.judge(older);
+    files.written.set(older, 'one\nAsk Ben.\n');
+    await removeOwn(words, remove, older);
+
+    expect(removed).toStrictEqual([]);
+    expect(files.written.has(older)).toBe(true);
+  });
+});
