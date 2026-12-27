@@ -5,7 +5,7 @@ import { eventsGivenUp, missingFile, owingEventFiles } from '../domain/event-fil
 import type { LostFile } from '../domain/lost-files.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
-import { findCutCards } from './find-cut-cards.ts';
+import { findCellCards, findCutCards, isCutTable } from './find-cut-cards.ts';
 import type { CutCards } from './find-cut-cards.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
@@ -29,7 +29,26 @@ const lookedAt = async (deps: FindCutEventsDeps, id: string, record: EventRecord
   const cards = await findCutCards(deps.files, filesOfEvent(record));
   const [first] = cards.keys();
   if (first === undefined) return { lack: await lackedBy(deps, id, record), cards };
-  return { lack: { name: fileOf(first).slice(first.lastIndexOf('/') + 1), reason: LEFT_OUT }, cards };
+  return { lack: lackOf(first), cards };
+};
+
+const lackOf = (card: string): LostFile => ({ name: fileOf(card).slice(card.lastIndexOf('/') + 1), reason: LEFT_OUT });
+
+// The events with a table that an earlier version cut at the wrong places, by the notes on the disk.
+const withCutTables = async (deps: FindCutEventsDeps, whole: WholeLists, removed: ReadonlySet<string>): Promise<WholeLists> => {
+  const { state, cut, notRead } = whole;
+  const lost = new Map<string, LostFile>();
+  const tables: Array<readonly [string, string | undefined]> = [];
+  const looked = state.cellsAsked === true ? [] : Object.entries(state.events).filter(([id, record]) => record.owed !== true && !removed.has(id));
+  for (const [id, record] of looked) {
+    const cards = await findCellCards(deps.files, filesOfEvent(record));
+    const [first] = cards.keys();
+    if (first !== undefined) lost.set(id, lackOf(first));
+    tables.push(...cards);
+  }
+  // Only when there was one, so the record of a copy without any stays as it is.
+  const isFound = tables.length > 0 || [...cut].some(([card, text]) => isCutTable(card, text));
+  return { state: isFound ? { ...owingEventFiles(state, lost), cellsAsked: true } : state, cut: new Map([...cut, ...tables]), notRead };
 };
 
 // What an event lacks by its whole list. One refused for another reason is tried as any event is.
@@ -78,5 +97,5 @@ export const withWholeLists = async (deps: FindCutEventsDeps, state: CalendarSta
       else if (lack !== undefined) lost.set(id, lack);
     }
   }
-  return { state: { ...owingEventFiles(eventsGivenUp(state), lost), unlisted }, cut: new Map(cut), notRead: notReadLine(unlisted.length) };
+  return withCutTables(deps, { state: { ...owingEventFiles(eventsGivenUp(state), lost), unlisted }, cut: new Map(cut), notRead: notReadLine(unlisted.length) }, removed);
 };

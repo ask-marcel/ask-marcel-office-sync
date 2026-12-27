@@ -83,6 +83,8 @@ export type CalendarState = {
   // The events whose whole list of files is still to be read: version 0.3.0 read only the first page of
   // it. A file with neither this nor `wholeLists` is of that version, and each event with a file counts.
   readonly unlisted?: ReadonlyArray<string>;
+  // True when the tables of events that an earlier version cut at the wrong places were found and asked for again.
+  readonly cellsAsked?: boolean;
   // The people of written events that the disk did not take into their file yet. The next run adds them.
   readonly peopleOwed?: ReadonlyArray<MeetingLine>;
 } & PruneMark;
@@ -163,6 +165,7 @@ export const parseCalendarState = (raw: unknown): Result<CalendarState, Calendar
     events,
     retry: parseAttempts(raw['retry']),
     ...unlistedOf(raw, events),
+    ...(raw['cellsAsked'] === true ? { cellsAsked: true } : {}),
     ...(peopleOwed.length === 0 ? {} : { peopleOwed }),
     ...pruneMarkOf(raw),
   });
