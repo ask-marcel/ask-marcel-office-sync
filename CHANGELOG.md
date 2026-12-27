@@ -106,9 +106,10 @@ New ones:
   new until it stops. Each run says it.
 - A chat that Teams does not list, and a meeting whose note was not written again since 0.4.0, have no line with their people.
 - When you wrote in a note of a copy that 0.3.0 made, and the note changes later, your old note is copied to `_archive/` and the screen and
-  the report say so. But `changed_notes` does not count it, since no record says who wrote it. When the item got another name at Microsoft,
-  is deleted there, or is a meeting that moved to another day, your old note is in `_archive/` too, but nothing says that you may have
-  written in it.
+  the report say so. But `changed_notes` does not count it, since no record says who wrote it.
+  When no new text comes to the place of your old note, it is in `_archive/` too, but nothing says that you may have written in it. This
+  is so when the item was deleted at Microsoft, or got another name or another place there, for example a file that moved to another
+  folder or a meeting that moved to another day.
 - When a run is killed, for example because the computer stops, `changed_notes` can be wrong for the notes that it wrote again. The copy
   of a note with your words is in `_archive/`, but no later run names it. This is so from the moment of the copy to the end of its
   source, and for `changed_notes` to the end of the update. And the next run can say of a note that somebody may have written in it,
