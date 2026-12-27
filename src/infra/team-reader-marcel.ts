@@ -4,7 +4,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CutPost, TeamReader, TeamReaderError } from '../use-cases/ports/team-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
-import { everyPage, everyEntry } from './every-page.ts';
+import { everyEntry, everyPageOfChanges } from './every-page.ts';
 import { readString } from './mail-reader-marcel.ts';
 import { remembered } from './remembered.ts';
 
@@ -73,17 +73,18 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
     // Followed to its end before anything is handed back: a delta cut short would hand over a cursor
     // standing past posts nobody has read.
     postsDelta: async (teamId, channelId, cursor, since) => {
-      const pages = await everyPage(
+      const read = await everyPageOfChanges(
         call,
         cursor === undefined
           ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, expand: 'replies', ...changedFrom(since) }, innerRefusal: 'entry' }
           : { name: 'next-page', params: { url: cursor }, innerRefusal: 'entry' },
         parsePostsDelta
       );
-      if (!pages.ok) return pages;
-      const posts = await owned(pages.value.flatMap((page) => page.posts));
-      const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
-      return ok(deltaLink === undefined ? { posts } : { posts, deltaLink });
+      if (!read.ok) return read;
+      const { pages, cutShort } = read.value;
+      const posts = await owned(pages.flatMap((page) => page.posts));
+      const deltaLink = pages.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
+      return ok({ posts, ...(deltaLink === undefined ? {} : { deltaLink }), ...(cutShort ? { cutShort } : {}) });
     },
     postDeleted: async (teamId, channelId, postId) => {
       const raw = await call('get-team-channel-message', { teamId, channelId, messageId: postId, select: 'id,deletedDateTime' });
