@@ -9,6 +9,9 @@ import { dayIn } from '../domain/zoned-day.ts';
 import type { PruneDisk } from './ports/prune-disk.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { OwnWords } from './own-words.ts';
+import { sortUnits } from './prune-words.ts';
+import type { SortedUnits } from './prune-words.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 
@@ -29,7 +32,8 @@ export type SourcePrune = {
 
 export type { PruneLine, SourcePruned } from '../domain/prune-summary.ts';
 
-export type PruneStepsDeps = { readonly disk: PruneDisk; readonly owesDelete: WriteDown; readonly timezone: string };
+// `words` says of each file whether a person changed it. Absent, a prune goes by age alone; the app always has it.
+export type PruneStepsDeps = { readonly disk: PruneDisk; readonly owesDelete: WriteDown; readonly timezone: string; readonly words?: OwnWords };
 
 export type PruneRules = { readonly limit: string; readonly keepList: ReadonlySet<string>; readonly dryRun: boolean; readonly recordChanges?: RecordChanges };
 
@@ -56,36 +60,54 @@ export const deleteAll = async (deps: PruneStepsDeps, root: string, paths: Reado
   return stuck.length;
 };
 
-const summaryOf = (source: SourcePrune, judged: ReadonlyArray<{ readonly unit: PruneUnit; readonly verdict: Verdict }>, zone: string): Omit<SourcePruned, 'bytes' | 'stuck'> => ({
-  source: source.name,
-  pruned: judged.filter(({ verdict }) => verdict.kind === 'prune').length,
-  kept: judged.filter(({ verdict }) => verdict.kind === 'keep').length,
-  lines: judged.flatMap(({ unit, verdict }) => {
-    const line = lineOf(unit, verdict, zone);
-    return line === undefined ? [] : [line];
-  }),
-});
+type JudgedUnit = { readonly unit: PruneUnit; readonly verdict: Verdict };
 
-// For each source, in this order: the rows, the state without the units and with their files owed,
+// The lines come in the order of the units, then what stays for the words of a person.
+const summaryOf = (source: SourcePrune, judged: ReadonlyArray<JudgedUnit>, { goes, left, words }: SortedUnits, zone: string): Omit<SourcePruned, 'bytes' | 'stuck'> => {
+  const gone = new Set(goes.map(({ note }) => note));
+  const isLeft = ({ unit, verdict }: JudgedUnit): boolean => verdict.kind === 'prune' && !gone.has(unit.note);
+  const lines = judged.filter((one) => !isLeft(one)).flatMap(({ unit, verdict }) => lineOf(unit, verdict, zone) ?? []);
+  return {
+    source: source.name,
+    pruned: goes.length,
+    kept: judged.filter(({ verdict }) => verdict.kind === 'keep').length,
+    lines: [...lines, ...left],
+    ...(words === undefined ? {} : { words }),
+  };
+};
+
+// What a prune deletes of one source now, and the summary of it.
+type Planned = { readonly sorted: SortedUnits; readonly files: ReadonlyArray<string>; readonly summary: Omit<SourcePruned, 'stuck'> };
+
+const planOf = async (deps: PruneStepsDeps, rules: PruneRules, source: SourcePrune): Promise<Planned> => {
+  const judged = source.units.map((unit) => ({ unit, verdict: judge(unit.facts, rules.limit, rules.keepList) }));
+  const old = judged.filter(({ verdict }) => verdict.kind === 'prune').map(({ unit }) => unit);
+  const sorted = await sortUnits(deps, old, rules.dryRun);
+  const ofUnits = sorted.goes.flatMap((unit) => unit.files).filter((path) => !sorted.mine.has(path));
+  const files = [...source.owed.filter((path) => source.holds?.(path) !== true), ...ofUnits, ...(source.extra?.(sorted.goes) ?? [])];
+  return { sorted, files, summary: { ...summaryOf(source, judged, sorted, deps.timezone), bytes: await sizeOfAll(deps.disk, files) } };
+};
+
+// For each source, in this order: the files that a person changed go out of the way, then the rows, the state without the units and with their files owed,
 // the index lines, the deletes, then the state with nothing owed. A run killed before the first save
 // deleted nothing and gives the rows again; one killed after it leaves the files owed in the state,
 // and the next prune deletes them first. A path that a unit holds again is never deleted.
 export const pruneSource = async (deps: PruneStepsDeps, rules: PruneRules, source: SourcePrune): Promise<Result<SourcePruned, StepError>> => {
-  const judged = source.units.map((unit) => ({ unit, verdict: judge(unit.facts, rules.limit, rules.keepList) }));
-  const pruned = judged.filter(({ verdict }) => verdict.kind === 'prune').map(({ unit }) => unit);
-  const files = [...source.owed.filter((path) => source.holds?.(path) !== true), ...pruned.flatMap((unit) => unit.files), ...(source.extra?.(pruned) ?? [])];
-  const summary = summaryOf(source, judged, deps.timezone);
-  const bytes = await sizeOfAll(deps.disk, files);
-  if (rules.dryRun || (files.length === 0 && source.owed.length === 0)) return ok({ ...summary, bytes, stuck: 0 });
+  const { sorted, files, summary } = await planOf(deps, rules, source);
+  const { goes: pruned, mine } = sorted;
+  if (rules.dryRun) deps.words?.wouldGo(files);
+  const isNothing = files.length + mine.size + source.owed.length === 0;
+  if (rules.dryRun || isNothing) return ok({ ...summary, stuck: 0 });
   const recorded = await recordRows(
     rules.recordChanges,
     pruned.map((unit) => unit.row)
   );
   if (!recorded.ok) return recorded;
-  const committed = await source.commit(pruned, files);
+  // The moved files too, although nothing is there to delete: then the next prune ends what a killed one left, the index lines too.
+  const committed = await source.commit(pruned, [...files, ...mine]);
   if (!committed.ok) return committed;
   await source.indexes(pruned);
   const stuck = await deleteAll(deps, source.root, files);
   const settled = await source.commit([], []);
-  return settled.ok ? ok({ ...summary, bytes, stuck }) : settled;
+  return settled.ok ? ok({ ...summary, stuck }) : settled;
 };

@@ -21,6 +21,7 @@ import { teamPrunes } from './prune-team.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
 import { pruneSource } from './prune-steps.ts';
 import type { SourcePrune, SourcePruned } from './prune-steps.ts';
+import type { OwnWords } from './own-words.ts';
 import type { WriteDown } from './put-aside.ts';
 
 export type PruneInput = {
@@ -37,6 +38,7 @@ export type PruneInput = {
 export type PruneDeps = Omit<TaskPruneDeps, 'reach'> & {
   readonly disk: PruneDisk;
   readonly owesDelete: WriteDown;
+  readonly words?: OwnWords;
   // The day of the run, in the zone of the knowledge base.
   readonly today: () => string;
   // The first day or the count of days that the knowledge base keeps.
@@ -64,7 +66,7 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['notebook', async (deps, _input, limit) => notebookPrunes(deps, limit)],
   ['site', async (deps, _input, limit, gone) => libraryPrunes(deps, false, limit, gone)],
   ['loop', async (deps, _input, limit, gone) => libraryPrunes(deps, true, limit, gone)],
-  ['archive', async (deps) => archivePrunes(deps)],
+  ['archive', async (deps, _input, limit) => archivePrunes(deps, limit)],
   ['picked', async (deps) => pickedPrunes(deps)],
 ];
 

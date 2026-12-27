@@ -35,6 +35,13 @@ export const archiveUnits = (kbRoot: string, folders: ReadonlyArray<{ readonly n
     return [unitOf('archive', '_archive', name, relativeTo(kbRoot, `${kbRoot}/_archive/${name}`), files, day, 'moved aside on')];
   });
 
+// The copies of one day folder, each by itself. The keep list names the folder, so it holds for each of them.
+export const copyUnits = (kbRoot: string, day: PruneUnit): ReadonlyArray<PruneUnit> =>
+  day.files.map((path) => {
+    const note = relativeTo(kbRoot, path);
+    return { ...day, note, files: [path], row: { ...day.row, key: relativeTo(`${kbRoot}/_archive`, path), path: note } };
+  });
+
 const latest = (files: ReadonlyArray<FolderFile>): string | undefined =>
   files.some((file) => file.modified.length === 0)
     ? undefined

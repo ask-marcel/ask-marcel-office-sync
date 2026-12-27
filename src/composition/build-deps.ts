@@ -137,6 +137,7 @@ import type { Placing } from '../use-cases/place-source.ts';
 import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired, wordsLine } from '../use-cases/repairs.ts';
+import { createOwnWords, removeOwn } from '../use-cases/own-words.ts';
 import { createNoteTexts } from '../use-cases/note-texts.ts';
 import { createOldCopies } from '../use-cases/old-copies.ts';
 import { createWordGuard } from '../use-cases/word-guard.ts';
@@ -390,7 +391,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   );
   const repairs = createRepairs();
   const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
-  const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, logger, now: () => performance.now() });
+  const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, withArchive: true, logger, now: () => performance.now() });
   const words = createWordGuard({ texts, copyOf: createOldCopies({ files: disk, clock, kbRoot: config.kbRoot, repairs }), kbRoot: config.kbRoot });
   const kept = withKbRoot(
     withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
@@ -401,11 +402,15 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     given(overrides.pruneDisk?.remove, () => real.removeFile),
     config.kbRoot
   );
-  // The text of a deleted note leaves the record too.
+  const ownWords = createOwnWords({ files: disk, texts, kbRoot: config.kbRoot });
+  // No delete goes round the look for the words of a person. The text of a deleted note leaves the record too.
   const removeWith = async (remove: RemoveFile, path: string): ReturnType<RemoveFile> => {
-    const gone = await remove(path);
-    if (gone.ok) await texts.removed(path);
-    return gone;
+    const removeOne: RemoveFile = async (own) => {
+      const gone = await remove(own);
+      if (gone.ok) await texts.removed(own);
+      return gone;
+    };
+    return removeOwn(ownWords, removeOne, path);
   };
   const removeFile: RemoveFile = async (path) => removeWith(removable, path);
   const states = createPacedStates(
@@ -842,6 +847,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const prune = createPrune({
     files,
     disk: pruneDisk,
+    words: ownWords,
     logger,
     kbRoot: config.kbRoot,
     timezone: config.timezone,
