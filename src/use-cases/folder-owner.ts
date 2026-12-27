@@ -95,6 +95,9 @@ const ownersOf = async (deps: PlaceDeps, ownerOf: OwnerOf, source: NamedSource, 
 // Each folder that can be the one of the source, looked at one time.
 type Seen = { readonly inPlain: ReadonlyArray<Owned>; readonly inSecond: ReadonlyArray<Owned>; readonly held: string | undefined };
 
+const refusalIn = (owned: ReadonlyArray<Owned>): { readonly folder: string; readonly refused: StepError } | undefined =>
+  owned.flatMap(({ folder, owner }) => (typeof owner === 'object' ? [{ folder, refused: owner.refused }] : []))[0];
+
 // A source that got another name at Microsoft stays in the folder it was filed in first. A plan has its own way: its folder follows
 // its name. The record is read once more, since the run can have written since the first look.
 const underOldName = async (ownerOf: OwnerOf, source: NamedSource, plain: string): Promise<string | undefined> => {
@@ -103,17 +106,22 @@ const underOldName = async (ownerOf: OwnerOf, source: NamedSource, plain: string
   return folder !== undefined && (await ownerOf(folder, source)) === 'recorded' ? folder : undefined;
 };
 
+// A folder with the name of today can be the one of the source without a record that says it: its notes do, or the disk refuses the
+// record now. An older version can have made it beside the one with the old name, and then it is the one that is kept up to date.
+const canBeUnderNewName = ({ inPlain, inSecond }: Seen): boolean => {
+  const has = (owned: ReadonlyArray<Owned>, who: Owner): boolean => owned.some(({ owner }) => owner === who);
+  return refusalIn([...inPlain, ...inSecond]) !== undefined || has(inPlain, 'own') || (has(inPlain, 'other') && has(inSecond, 'own'));
+};
+
 const look = async (deps: PlaceDeps, ownerOf: OwnerOf, source: NamedSource, { plain, suffixed }: Folders): Promise<Seen> => {
   const heldIn = (owned: ReadonlyArray<Owned>): string | undefined => owned.find(({ owner }) => owner === 'recorded')?.folder;
   const inPlain = await ownersOf(deps, ownerOf, source, plain);
   const held = heldIn(inPlain);
   if (held !== undefined) return { inPlain, inSecond: [], held };
   const inSecond = await ownersOf(deps, ownerOf, source, suffixed);
-  return { inPlain, inSecond, held: heldIn(inSecond) ?? (await underOldName(ownerOf, source, plain)) };
+  const seen = { inPlain, inSecond, held: heldIn(inSecond) };
+  return seen.held !== undefined || canBeUnderNewName(seen) ? seen : { ...seen, held: await underOldName(ownerOf, source, plain) };
 };
-
-const refusalIn = (owned: ReadonlyArray<Owned>): { readonly folder: string; readonly refused: StepError } | undefined =>
-  owned.flatMap(({ folder, owner }) => (typeof owner === 'object' ? [{ folder, refused: owner.refused }] : []))[0];
 
 // The folder whose record names the source, by the name it was filed under. Nothing when none does. One that the disk
 // refuses can be the one: who reads it says why it cannot, or finds another id in it. No source is written by this answer.
