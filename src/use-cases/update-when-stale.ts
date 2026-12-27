@@ -1,6 +1,7 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import { lacksProblems, parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
 import type { LastUpdate } from '../domain/last-update.ts';
+import { changedNotesOf } from '../domain/mended-notes.ts';
 import { isPartial } from '../domain/update-scope.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
@@ -89,10 +90,14 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 // named run, a sync from the picker or an update of some kinds is the last run only, and keeps the
 // time of the last full update.
 // The mark of a problem file that is not whole belongs to the last full update, as its time does.
-const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, unwritten }: Ended): Promise<string> => {
-  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten);
+const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten }: Ended): Promise<string> => {
+  const changed = changedNotesOf(
+    deps.kbRoot,
+    ran.flatMap(({ changedNotes = [] }) => changedNotes)
+  );
+  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, changed);
   const held = await heldRecord(deps);
-  return serializeLastUpdate(held.at, at, held.unwritten);
+  return serializeLastUpdate(held.at, at, held.unwritten, changed);
 };
 
 // Kept for every run that finished, failed items included: a source that fails on every run would

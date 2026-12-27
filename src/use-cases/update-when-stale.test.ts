@@ -120,6 +120,18 @@ describe('skipping an update that ran a short time ago', () => {
     expect(kept).toContain(`"at": "${NOW}"`);
   });
 
+  it('an update keeps how many notes were not as recorded and the folders of their copies, over all sources, and no such field when there is none', async () => {
+    const copies = ['kb/_archive/2026-11-12/Calendar/a.md', 'kb/_archive/2026-11-12/To Do/b.md', 'kb/_archive/2026-11-12-2/To Do/c.md'];
+    const outcome = ok([run(0), { ...run(0), changedNotes: copies.slice(0, 1) }, { ...run(0), changedNotes: copies.slice(1) }]);
+
+    const [full, named, none] = [await update(UPDATE, { outcome }), await update({ ...UPDATE, command: 'sync' }, { outcome }), await update(UPDATE)];
+
+    const changed_notes = { count: 3, folders: ['_archive/2026-11-12', '_archive/2026-11-12-2'] };
+    expect(JSON.parse(full.kept ?? '')).toEqual({ at: NOW, last_run: NOW, changed_notes });
+    expect(JSON.parse(named.kept ?? '')).toEqual({ last_run: NOW, changed_notes });
+    expect(none.kept).not.toContain('changed_notes');
+  });
+
   // A clock set back, or a record edited by hand, must not turn every update after it off.
   it('a record whose time is in the future does not count as fresh, and the update runs', async () => {
     const { ran } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T08:00:00.000Z' });

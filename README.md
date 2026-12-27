@@ -212,6 +212,18 @@ A named run (for example `ask-marcel-office-sync --mailbox`) that gets to the en
 field `last_run` of `kb/.last-update.json`, and keeps the field `at` of the last update. `--max-age`
 reads only `at`. Thus a named run does not make a later update skip the other sources.
 
+When the last run copied notes because somebody may have written in them, the file has one more field, with the number of these
+notes and the folders of their copies:
+
+```json
+"changed_notes": { "count": 2, "folders": ["_archive/2026-12-27"] }
+```
+
+The field is of the run in `last_run`, and it is not there when there was no such note. It counts each note that was not as the run
+before had recorded it, and each note that a repair wrote again and copied before. It does not count the pages of the
+whole copy, such as `kb/_sync-report.md`, and not the notes that were copied because no record knows them, as in the first
+update from an older version.
+
 To update some of the sources more often than the others, name their kinds:
 
 ```bash
@@ -699,7 +711,8 @@ kb/
                                     (see A record that cannot be read, or is damaged); only when there was one
   .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
-                                    and of the last run of any kind (`last_run`)
+                                    and of the last run of any kind (`last_run`), with `changed_notes` when
+                                    that run copied notes in which somebody may have written
   _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed
                                     in each run)
   _runs/<stamp>/problems.jsonl      one line for each item that the run could not get (see What

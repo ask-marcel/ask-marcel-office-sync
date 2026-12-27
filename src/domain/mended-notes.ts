@@ -27,19 +27,28 @@ export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMa
 });
 
 // The day folders of the archive that hold these copies.
+const dayFoldersOf = (kbRoot: string, copies: ReadonlyArray<string>): ReadonlyArray<string> => [
+  ...new Set(
+    copies.map((copy) =>
+      copy
+        .slice(kbRoot.length + 1)
+        .split('/')
+        .slice(0, 2)
+        .join('/')
+    )
+  ),
+];
+
 const foldersOf = (kbRoot: string, copies: ReadonlyArray<string>): string =>
-  [
-    ...new Set(
-      copies.map(
-        (copy) =>
-          `${copy
-            .slice(kbRoot.length + 1)
-            .split('/')
-            .slice(0, 2)
-            .join('/')}/`
-      )
-    ),
-  ].join(', ');
+  dayFoldersOf(kbRoot, copies)
+    .map((folder) => `${folder}/`)
+    .join(', ');
+
+// The notes of `changedLine` and of `putAsideLine`, for a program: how many, and the folders under the archive that hold the copies.
+export type ChangedNotes = { readonly count: number; readonly folders: ReadonlyArray<string> };
+
+export const changedNotesOf = (kbRoot: string, copies: ReadonlyArray<string>): ChangedNotes | undefined =>
+  copies.length === 0 ? undefined : { count: copies.length, folders: dayFoldersOf(kbRoot, copies) };
 
 // `copies` are the paths under the archive. A repair copies an old note also when its source changed or the disk refused one of
 // its files, and then nobody wrote in it, so this does not say that somebody did.
