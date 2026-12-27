@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import type { FoundMail, LostMailSearch } from '../domain/lost-mail.ts';
 import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import { emptyMailboxState, withConversation, withFolderCursor } from '../domain/mail-state.ts';
 import type { MailboxState } from '../domain/mail-state.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import { BUSY, message } from '../test-helpers/lost-mail-mailbox.ts';
@@ -118,7 +120,22 @@ describe('the search for lost mail', () => {
     const { done, asked } = await search({ state: stateWith(['inbox']), pages: { inbox: page([], 'p2'), p2: page([], 'p3'), p3: page([message('a')], 'p2') } });
 
     expect(asked).toEqual(['inbox', 'p2', 'p3']);
-    expect(done.ok && done.value.whole).toBe(true);
+    expect(done.ok && done.value.whole).toBeUndefined();
+  });
+
+  it('hands on what it found before a page that came twice, says so, goes on with the other folders and reads that folder again next time', async () => {
+    const pages = { inbox: page([], 'p2'), p2: page([message('a')], 'p2'), other: page([message('b')]) };
+
+    const { done, asked } = await search({ state: stateWith(['inbox', 'other']), pages });
+    const next = done.ok ? await search({ state: done.value.state, pages: { inbox: page([]) } }) : undefined;
+
+    expect(asked).toEqual(['inbox', 'p2', 'other']);
+    expect(done.ok && Object.keys(done.value.state.unresolved ?? {}).toSorted(compareText)).toEqual(['a', 'b'].map((id) => foundMail(id).conversationId));
+    expect(done.ok && done.value.refused).toEqual([
+      { path: 'the search for mail that is missing, folder Folder inbox', reason: `it stopped, and the next run goes on from there: ${PAGE_TWICE}` },
+    ]);
+    expect(next?.asked).toEqual(['inbox']);
+    expect(next?.done.ok === true && next.done.value.state.lostMailSearched).toBe(true);
   });
 
   it('keeps one place for each folder that it stopped in, with the count of a read from a day', async () => {

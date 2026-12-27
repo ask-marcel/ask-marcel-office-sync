@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape } from './drive-reader-marcel.ts';
@@ -87,7 +88,7 @@ describe('reading a group inbox through the ask-marcel library', () => {
 
     const threads = await reader.threads('0d3b-group');
 
-    expect(threads.ok && threads.value).toHaveLength(2);
+    expect(threads).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(recorded.filter((entry) => entry.name === 'next-page')).toHaveLength(1);
   });
 
