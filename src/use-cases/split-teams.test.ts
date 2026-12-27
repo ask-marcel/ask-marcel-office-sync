@@ -183,14 +183,44 @@ describe('a word that somebody wrote behind `team_id:` in a note', () => {
   it('does not keep a channel of the second team with the first, whichever of its notes it is in', async () => {
     const sales = ['A', 'B', 'C'].map((name) => `kb/Teams/Leads/Sales/${name}.md`);
     const outcomes: unknown[] = [];
-    for (const over of [{}, { failChannelsOf: { 'my own word': NO_TEAM } }, { failChannels: NO_TEAM }]) {
+    const gone = { failChannelsOf: { 'team-1': NO_TEAM, 'my own word': NO_TEAM } };
+    for (const [over, words] of [
+      [{}, 1],
+      [{ failChannelsOf: { 'my own word': NO_TEAM } }, 1],
+      [gone, 1],
+      [gone, 2],
+    ] as const) {
       const [disk, chosen] = [diskOf({ c1: CHANNELS.c1, c2: channel('Sales', ...sales) }), storeOf()];
       for (const path of sales) disk.written.set(path, '---\nteam_id: team-2\n---\n');
-      disk.written.set(...word(sales[0] ?? ''));
+      for (const path of sales.slice(0, words)) disk.written.set(...word(path));
       await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf(over) })();
       outcomes.push([channelsIn(disk), chosen.held().sources.map(({ id }) => id)]);
     }
-    expect(outcomes).toEqual(Array.from({ length: 3 }, () => [['c1'], ['team-2']]));
+    expect(outcomes).toEqual(Array.from({ length: 4 }, () => [['c1'], ['team-2']]));
+  });
+
+  const SOLD = 'kb/Teams/Leads/Sales/A.md';
+  it('waits when the first team is deleted and Microsoft does not say now which of two names is a team', async () => {
+    const [disk, chosen] = [diskOf({ c1: CHANNELS.c1, c2: channel('Sales', SOLD, 'kb/Teams/Leads/Sales/Other.md') }), storeOf()];
+    disk.written.set(...word(SOLD));
+    disk.written.set('kb/Teams/Leads/Sales/Other.md', '---\nteam_id: team-2\n---\n');
+    const busy = { kind: 'transient', message: 'busy' } as const;
+
+    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf({ failChannelsOf: { 'team-1': NO_TEAM, 'my own word': busy } }) })();
+
+    expect(channelsIn(disk)).toEqual(['c1', 'c2']);
+    expect(chosen.held().sources).toStrictEqual([]);
+  });
+
+  it('stays with the first team, which is deleted, when no name in its notes is a team', async () => {
+    const [disk, chosen] = [diskOf({ c1: CHANNELS.c1, c2: channel('Sales', SOLD, 'kb/Teams/Leads/Sales/Other.md') }), storeOf()];
+    disk.written.set(...word(SOLD));
+    disk.written.set('kb/Teams/Leads/Sales/Other.md', '---\nteam_id: another word\n---\n');
+
+    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams: teamsOf({ failChannels: NO_TEAM }) })();
+
+    expect(channelsIn(disk)).toEqual(['c1', 'c2']);
+    expect(chosen.held().sources).toStrictEqual([]);
   });
 
   it('leaves a deleted channel with the first team when its own notes name that team', async () => {

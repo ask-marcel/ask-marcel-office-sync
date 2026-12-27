@@ -1080,8 +1080,8 @@ Four things are not covered:
 
 Do not change the values in the head of a note: ask-marcel-office-sync uses some of them to know what a note is of.
 A word that you write behind `team_id:` in a post of a Teams channel does no harm in most cases: the team that has the channel in
-Microsoft 365 keeps it, and otherwise the other posts of the channel say whose it is. One case is left. When the team is deleted, or you have
-no access to it any more, and your word is in half of the posts of the channel or more, `update` can name a team that Microsoft does not know.
+Microsoft 365 keeps it, and one other post with the right id is enough too. One case is left. When the team is deleted, or you have
+no access to it any more, and your word is in each post of the channel, `update` can name a team that Microsoft does not know.
 Your word stays until the post is written again, and goes to `_archive/` then.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
