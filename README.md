@@ -2427,6 +2427,15 @@ such a run is killed, the next run reads the last items again, and the change fi
 a run stops during a write, a file with a name that ends in `.~` and six characters can stay beside
 the file. It can also lie in `_archive/`, with no file beside it. You can delete this file.
 
+### A list that Microsoft gives in part
+
+Microsoft gives a long list in pages. When it gives the same page two times, the rest of the list is not known. Nothing
+is taken as deleted for that, the source says so in its report at each run, and the run ends with exit code 3. A mail
+folder, a library, the calendar and a channel still bring what they gave, and the next run asks for the rest again.
+Any other list (chats, tasks, plans, lists of a site, conversations of a group) is refused as a whole, because
+there a thing that is not in the list is a thing that is gone: its notes stay as they are until Microsoft gives
+the full list.
+
 ### A record that cannot be read, or is damaged
 
 `.sync-state.json` is the record of what was copied from a source. When it is there and cannot be read, for example

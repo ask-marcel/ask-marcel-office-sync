@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape } from './drive-reader-marcel.ts';
@@ -47,7 +48,7 @@ describe('reading the directory through the ask-marcel library', () => {
     const looping = ok({ value: [MEMBER], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
     const { reader, recorded } = readerFor({ 'list-team-members': [looping], 'next-page': [looping] });
 
-    expect((await reader.teamMembers('team-1')).ok).toBe(true);
+    expect(await reader.teamMembers('team-1')).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(recorded.filter((entry) => entry.name === 'next-page')).toHaveLength(1);
   });
 
