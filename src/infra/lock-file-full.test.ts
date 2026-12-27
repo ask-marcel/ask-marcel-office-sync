@@ -119,6 +119,15 @@ describe('a right to delete that has no text', () => {
     expect(left(folder)).toStrictEqual([LOCK, `${RIGHT}.0`]);
   });
 
+  it('is of a run that made it again a moment ago when it only looked old, with no text yet', async () => {
+    const folder = folderWith({ [LOCK]: OLD, [`${RIGHT}.0`]: '' }, [`${RIGHT}.0`]);
+    const removing = createLockFileAt(join(folder, LOCK)).remove(OLD);
+    setTimeout(() => utimesSync(join(folder, `${RIGHT}.0`), new Date(), new Date()), 200);
+
+    expect(messageOf(await removing)).toStartWith('another process takes it now');
+    expect(left(folder)).toStrictEqual([LOCK, `${RIGHT}.0`]);
+  });
+
   it('is not used by a run that needed too long to write it, and the lock stays', async () => {
     const folder = folderWith({ [LOCK]: OLD });
     const lock = createLockFileAt(join(folder, LOCK), async (path, text) => {
