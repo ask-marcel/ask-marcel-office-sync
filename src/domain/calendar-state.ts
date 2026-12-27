@@ -1,6 +1,8 @@
 import type { CalendarEvent } from './calendar-event.ts';
 import { contentMark, parseMarks } from './item-change.ts';
 import type { Marks } from './item-change.ts';
+import { meetingLinesIn } from './people-index.ts';
+import type { MeetingLine } from './people-index.ts';
 import { freePath, safeSegment } from './kb-path.ts';
 import { stringList } from './mail-state.ts';
 import { againOf } from './repair-mark.ts';
@@ -70,6 +72,8 @@ export type CalendarState = {
   // The events whose whole list of files is still to be read: version 0.3.0 read only the first page of
   // it. A file with neither this nor `wholeLists` is of that version, and each event with a file counts.
   readonly unlisted?: ReadonlyArray<string>;
+  // The people of written events that the disk did not take into their file yet. The next run adds them.
+  readonly peopleOwed?: ReadonlyArray<MeetingLine>;
 } & PruneMark;
 
 export type CalendarStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -139,6 +143,7 @@ export const parseCalendarState = (raw: unknown): Result<CalendarState, Calendar
   if (raw['version'] !== CALENDAR_STATE_VERSION) return err({ kind: 'malformed', message: `state is version ${String(raw['version'])}, not ${CALENDAR_STATE_VERSION}` });
   const deltaLink = readString(raw, 'deltaLink');
   const events = eventsOf(raw['events']);
+  const peopleOwed = meetingLinesIn(raw['peopleOwed']);
   return ok({
     ...emptyCalendarState(),
     lastRun: readString(raw, 'lastRun') ?? '',
@@ -147,6 +152,7 @@ export const parseCalendarState = (raw: unknown): Result<CalendarState, Calendar
     events,
     retry: parseAttempts(raw['retry']),
     ...unlistedOf(raw, events),
+    ...(peopleOwed.length === 0 ? {} : { peopleOwed }),
     ...pruneMarkOf(raw),
   });
 };
