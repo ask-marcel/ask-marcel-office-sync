@@ -1,9 +1,11 @@
+import { PEOPLE_INDEX, chatPeople } from '../domain/people-index.ts';
+import { redrawPeople } from './people-index.ts';
 import { peekAt } from './peek-at.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { chatMembers, chatName } from '../domain/chat.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
 import { NOTHING_TO_MEND } from '../domain/mended-notes.ts';
-import type { Chat } from '../domain/chat.ts';
+import type { Chat, ChatPerson } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
 import type { DayMessages } from '../domain/chat-document.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
@@ -431,12 +433,28 @@ const LIST_CUT_SHORT: ReportEntry = {
   reason: `${LIST_CUT}. A chat that is not in its list was not read. Each run asks again, and this is not named again while it stays so`,
 };
 
-type Listed = { readonly chats: ReadonlyArray<Chat>; readonly cut: boolean };
+type Listed = { readonly chats: ReadonlyArray<Chat>; readonly cut: boolean; readonly people: ReadonlyMap<string, ReadonlyArray<ChatPerson>> };
 
 const listChats = async (deps: SyncChatsDeps): Promise<Result<Listed, StepError>> => {
   const told: true[] = [];
-  const chats = await deps.reader.listChats(() => told.push(true));
-  return chats.ok ? ok({ chats: chats.value, cut: told.length > 0 }) : refusedStep('listChats', chats.error);
+  const people = new Map<string, ReadonlyArray<ChatPerson>>();
+  const chats = await deps.reader.listChats(
+    () => told.push(true),
+    (id, others) => people.set(id, others)
+  );
+  return chats.ok ? ok({ chats: chats.value, cut: told.length > 0, people }) : refusedStep('listChats', chats.error);
+};
+
+// Who is in each chat of the copy. A file that cannot be read or written is a failure in the report, and the next run draws it again.
+const writePeople = async (deps: SyncChatsDeps, { chats, people }: Listed, state: ChatsState): Promise<ReadonlyArray<ReportEntry>> => {
+  const listed = chats.flatMap((chat) => {
+    const others = people.get(chat.id);
+    return others === undefined ? [] : [{ chat, people: others }];
+  });
+  const drawn = await redrawPeople(deps.files, `${chatsRoot(deps.kbRoot)}/${PEOPLE_INDEX}`, (written) => chatPeople(written, listed, state));
+  if (drawn.ok) return [];
+  deps.logger.warn('people.failed', { cause: drawn.error.kind });
+  return [{ path: PEOPLE_INDEX, reason: drawn.error.message }];
 };
 
 // A cut that can hide a followed chat is logged by each run, and named by the first one that sees it. It is
@@ -478,8 +496,10 @@ export const createSyncChats =
     if (!stamped.ok) return stamped;
     await writeOtherPages(deps, progressing.state, reads);
     await writePage(deps, `${chatsRoot(deps.kbRoot)}/${INDEX_FILE}`, chatsIndexPage(progressing.state, deps.timezone));
+    const alsoFailed = await writePeople(deps, listed.value, progressing.state);
+    const summary = { ...progressing.summary, failed: progressing.summary.failed + alsoFailed.length };
     const after = progressing.state.retry;
-    const notes = withGaveUp({ ...progressing.notes, givenUp: givenUpNotes(after) }, gaveUpChats(loaded.retry, after));
-    await writeReport(deps, input, chatsRoot(deps.kbRoot), CHATS_SOURCE.name, progressing.summary, notes);
-    return ok({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary: progressing.summary, notes });
+    const notes = withGaveUp({ ...progressing.notes, failed: [...progressing.notes.failed, ...alsoFailed], givenUp: givenUpNotes(after) }, gaveUpChats(loaded.retry, after));
+    await writeReport(deps, input, chatsRoot(deps.kbRoot), CHATS_SOURCE.name, summary, notes);
+    return ok({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary, notes });
   };

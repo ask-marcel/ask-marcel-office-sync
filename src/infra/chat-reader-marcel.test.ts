@@ -411,4 +411,32 @@ describe('how patiently the messages of a chat are asked for', () => {
       ['list-teams-chat-history', false],
     ]);
   });
+
+  it('tells who is in each chat, with the id and the address that Teams gives, and without the signed-in person', async () => {
+    const members = [member('0000-me', 'Me Myself'), { ...member('0000-jane', 'Jane Doe'), email: 'jane@example.com' }, { mri: '8:orgid:0000-ext' }, 'nobody'];
+    const { reader } = readerFor({
+      'get-current-user': [ME],
+      'list-teams-chats-with-messages': [
+        ok({
+          chats: [
+            { ...substrateChat('19:aaa@thread.v2', 'Budget'), members },
+            { ...substrateChat('19:bbb@thread.v2', 'Plans'), members: null },
+          ],
+        }),
+      ],
+    });
+    const told: unknown[] = [];
+    await reader.listChats(undefined, (id, people) => told.push([id, people]));
+
+    expect(told).toEqual([
+      [
+        '19:aaa@thread.v2',
+        [
+          { id: '0000-jane', name: 'Jane Doe', email: 'jane@example.com' },
+          { id: '0000-ext', name: '', email: '' },
+        ],
+      ],
+      ['19:bbb@thread.v2', []],
+    ]);
+  });
 });

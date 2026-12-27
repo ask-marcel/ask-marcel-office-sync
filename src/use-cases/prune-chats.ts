@@ -1,3 +1,5 @@
+import { PEOPLE_INDEX, chatPeople } from '../domain/people-index.ts';
+import { redrawPeople } from './people-index.ts';
 import { chatIndexPage, chatsIndexPage } from '../domain/chat-index.ts';
 import { CHATS_SOURCE, parseChatsState, serializeChatsState } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
@@ -45,7 +47,11 @@ export const chatsPrunes = async (deps: SourcePruneDeps, limit: string): Promise
         current = withPruneMark(withReachNoted(withoutChatDays(current, pruned), partsOf(current.chats), deps.reach), limit, owed);
         return saveState(deps.files, path, serializeChatsState(current));
       },
-      indexes: async (pruned) => writeChatPages(deps, current, pruned),
+      indexes: async (pruned) => {
+        await writeChatPages(deps, current, pruned);
+        const people = await redrawPeople(deps.files, `${root}/${PEOPLE_INDEX}`, (written) => chatPeople(written, [], current));
+        if (!people.ok) deps.logger.warn('people.failed', { cause: people.error.kind });
+      },
     },
   ];
 };

@@ -1,4 +1,4 @@
-import type { Chat } from '../../domain/chat.ts';
+import type { Chat, ChatPerson } from '../../domain/chat.ts';
 import type { ChatFile, ChatMessage } from '../../domain/chat-message.ts';
 import type { Result } from '../../domain/result.ts';
 import type { DriveReaderError, EmbeddedImage } from './drive-reader.ts';
@@ -14,7 +14,8 @@ export type ChatReaderError = DriveReaderError;
 export type ChatReader = {
   // `cutShort` is told when the source gives a full page, says that there are more chats, and gives no
   // way on to them. A page that is not full is the last one, whatever the source says of more.
-  readonly listChats: (cutShort?: () => void) => Promise<Result<ReadonlyArray<Chat>, ChatReaderError>>;
+  // `told` is given the people of each chat, with their addresses.
+  readonly listChats: (cutShort?: () => void, told?: (chatId: string, people: ReadonlyArray<ChatPerson>) => void) => Promise<Result<ReadonlyArray<Chat>, ChatReaderError>>;
   // With a day, the source is asked only for the messages written on or after it, counted in UTC.
   // Followed to its end before anything is handed back.
   // `once` starts with one call and no wait, for a chat the source refused in the runs before. The rest

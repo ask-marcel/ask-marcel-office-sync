@@ -135,4 +135,14 @@ describe('pruning the chats', () => {
     expect(files.writeLog).not.toContain('kb/Chats/Planning/_index.md');
     expect(files.written.has(`${FOLDER}/2026-09-01.md`)).toBe(false);
   });
+
+  it('a pruned day leaves the line of its chat in the file of the people', async () => {
+    const people = 'kb/Chats/_meta/people.jsonl';
+    const lineWith = (days: ReadonlyArray<string>): string =>
+      `${JSON.stringify({ chat_id: CHAT_ID, kind: 'group', folder: 'Budget review', last_message: '2026-12-01T09:00:00Z', days, members: [] })}\n`;
+    const files = createFilesFake({ texts: { ...TEXTS, [people]: lineWith(['2026-09-01', '2026-12-01']) } });
+    await prune(files);
+
+    expect(files.written.get(people)).toBe(lineWith(['2026-12-01']));
+  });
 });
