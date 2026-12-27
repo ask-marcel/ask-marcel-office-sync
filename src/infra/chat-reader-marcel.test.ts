@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { DriveReaderError } from '../use-cases/ports/drive-reader.ts';
@@ -168,7 +169,7 @@ describe('reading Teams chats through the ask-marcel library', () => {
     const whole = readerFor({ 'list-teams-chat-history': [ok({ messages: [], hasMore: true, nextSyncState: 'same' })] });
     const failing = readerFor({ 'list-teams-chat-history': [err({ kind: 'transient', message: 'timeout' })] });
 
-    expect(await whole.reader.messages('19:aaa@thread.v2')).toEqual({ ok: true, value: [] });
+    expect(await whole.reader.messages('19:aaa@thread.v2')).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(whole.recorded.filter((call) => call.name === 'list-teams-chat-history').map((call) => call.params)).toEqual([
       { chatId: '19:aaa@thread.v2', skipSystem: 'true', maxContentChars: '1000000' },
       { chatId: '19:aaa@thread.v2', skipSystem: 'true', maxContentChars: '1000000', syncState: 'same' },
