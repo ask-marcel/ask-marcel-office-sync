@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { noteTextHash, parseNoteTexts, placeOfNote, serializeNoteTexts } from './note-texts.ts';
+import { noteTextHash, parseNoteTexts, placeOfNote, serializeNoteTexts, parseToldTexts } from './note-texts.ts';
 
 describe('the place of a note', () => {
   it.each([
@@ -43,6 +43,16 @@ describe('the record of the texts', () => {
       expect(parseNoteTexts(raw).size).toBe(0);
     }
   );
+
+  it('holds the texts that were told only when there are some', () => {
+    const [texts, told] = [new Map([['a.md', '1']]), new Map([['b.md', '2']])];
+
+    expect(serializeNoteTexts(texts, new Map())).toBe('{"version":1,"texts":{"a.md":"1"}}\n');
+    expect([...parseToldTexts(serializeNoteTexts(texts, told))]).toEqual([['b.md', '2']]);
+    expect([...parseNoteTexts(serializeNoteTexts(texts, told))]).toEqual([['a.md', '1']]);
+    expect(parseToldTexts(serializeNoteTexts(texts)).size).toBe(0);
+    expect(parseToldTexts('{"version":2,"told":{"a.md":"1"}}').size).toBe(0);
+  });
 
   it('leaves out an entry that is no hash', () => {
     expect([...parseNoteTexts('{"version":1,"texts":{"a.md":1,"b.md":"2"}}')]).toEqual([['b.md', '2']]);

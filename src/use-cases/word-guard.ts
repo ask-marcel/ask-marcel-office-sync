@@ -27,6 +27,8 @@ export type WordGuard = {
   readonly wrote: (path: string, written: Content | undefined) => Promise<void>;
   // `held`: the note, when it can be read. One that goes to the archive makes room for its next version, so it counts as a copy
   // when somebody may have written in it, until it comes back.
+  // Whether a run that ended named the copy of this text already, since the disk did not let the note go then.
+  readonly isTold: (path: string, held: Content) => Promise<boolean>;
   readonly moved: (from: string, to: string, held?: string) => Promise<void>;
   // The same for a note that a run moved there before it was killed.
   readonly wentAside: (from: string, to: string, held: string) => Promise<void>;
@@ -89,9 +91,21 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   // Such a text, since this run wrote it: the old note with these lines is in a copy. It is not saved, so after a run that was
   // killed the next one copies the note again.
   const ofRun = new Map<string, string>();
+  // What each write that is on its way would write over.
+  const under = new Map<string, Content>();
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
+  // A copy that is there and that a run named before is not named again.
+  const keepOne = async (path: string, held: Content): Promise<Result<void, FilesError>> => {
+    const last = ofRun.get(path);
+    const whose = await texts.whose(path, held);
+    if (whose === 'own' || last === contentCode(held)) return ok(undefined);
+    const made = await copyOf(path, held);
+    if (!made.ok) return made;
+    if (made.value.isNew || !(await texts.isTold(path, held))) (whose === 'changed' || last !== undefined ? changed : unknown).push(made.value.copy);
+    return ok(undefined);
+  };
   const isInArchive = (path: string): boolean => path.startsWith(`${kbRoot}/_archive/`);
   const wentAside = async (from: string, to: string, held: string): Promise<void> => {
     if (!isGuarded(kbRoot, from) || !isInArchive(to)) return;
@@ -122,16 +136,15 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     },
     keep: async (path, held) => {
       if (!isOurs(path, held)) return ok(undefined);
-      const last = ofRun.get(path);
-      const whose = await texts.whose(path, held);
-      if (whose === 'own' || last === contentCode(held)) return ok(undefined);
-      const made = await copyOf(path, held);
-      if (!made.ok) return made;
-      (whose === 'changed' || last !== undefined ? changed : unknown).push(made.value.copy);
-      return ok(undefined);
+      const kept = await keepOne(path, held);
+      if (kept.ok) under.set(path, held);
+      return kept;
     },
     wrote: async (path, written) => {
       const hasAdded = added.delete(path);
+      const held = under.get(path);
+      under.delete(path);
+      if (written === undefined && held !== undefined) texts.tell(path, held);
       if (written === undefined || !isOurs(path, written)) return;
       const isDoubted = doubted.has(path);
       mixed.delete(path);
@@ -140,6 +153,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       if (hasAdded) ofRun.set(path, contentCode(written));
       else await texts.wrote(path, written);
     },
+    isTold: texts.isTold,
     wentAside,
     moved: async (from, to, held) => {
       if (held !== undefined) await wentAside(from, to, held);

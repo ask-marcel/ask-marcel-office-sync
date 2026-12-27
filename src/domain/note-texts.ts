@@ -33,14 +33,21 @@ export const placeOfNote = (path: string): NotePlace => {
   return { folder: segments.slice(0, depth).join('/'), note: segments.slice(depth).join('/') };
 };
 
-export const serializeNoteTexts = (texts: ReadonlyMap<string, string>): string => `${JSON.stringify({ version: VERSION, texts: Object.fromEntries(texts) })}\n`;
+// `told`: the texts of notes that the disk did not let go. A copy of each is there, and a run that ended named it, so no later
+// run names the same text again.
+export const serializeNoteTexts = (texts: ReadonlyMap<string, string>, told: ReadonlyMap<string, string> = new Map()): string =>
+  `${JSON.stringify({ version: VERSION, texts: Object.fromEntries(texts), told: told.size === 0 ? undefined : Object.fromEntries(told) })}\n`;
 
 // What a record says, or nothing when it is damaged or of a version that is not known.
-export const parseNoteTexts = (raw: string): ReadonlyMap<string, string> => {
+const hashesAt = (raw: string, key: 'texts' | 'told'): ReadonlyMap<string, string> => {
   const parsed = parseJson(raw);
   if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) return new Map();
-  if (!('version' in parsed.value) || parsed.value.version !== VERSION || !('texts' in parsed.value)) return new Map();
-  const { texts } = parsed.value;
-  if (typeof texts !== 'object' || texts === null) return new Map();
-  return new Map(Object.entries(texts).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  const record: Partial<Record<string, unknown>> = { ...parsed.value };
+  const hashes = record[key];
+  if (record['version'] !== VERSION || typeof hashes !== 'object' || hashes === null) return new Map();
+  return new Map(Object.entries(hashes).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
 };
+
+export const parseNoteTexts = (raw: string): ReadonlyMap<string, string> => hashesAt(raw, 'texts');
+
+export const parseToldTexts = (raw: string): ReadonlyMap<string, string> => hashesAt(raw, 'told');
