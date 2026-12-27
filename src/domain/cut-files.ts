@@ -1,4 +1,4 @@
-import type { ChatsState } from './chat-state.ts';
+import type { ChatsState, DayRecord } from './chat-state.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { unpackedArchivesIn } from './carried-mails.ts';
 import { extensionOf } from './conversion-plan.ts';
@@ -33,12 +33,7 @@ const isMisread = (card: string, text: string): boolean => hasWrongLetters(fileO
 // read in the wrong character set lacks its letters, and one that it cut at the wrong places has wrong numbers.
 export const lacksPart = (card: string, text: string, files: ReadonlySet<string>): boolean => {
   const losses = oldLosses(text);
-  return (
-    (extensionOf(fileOf(card)) === 'eml' && !IN_A_MEETING.test(card)) ||
-    losses.includes('quoted') ||
-    (losses.includes('table') && !files.has(fileOf(card))) ||
-    isMisread(card, text)
-  );
+  return (isSavedMail(card) && !IN_A_MEETING.test(card)) || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card))) || isMisread(card, text);
 };
 
 // How many files a saved mail brought, in the folder that has the name of its card. The note of each does not count.
@@ -48,7 +43,10 @@ const broughtBy = (card: string, held: ReadonlyArray<string>): number => {
   return new Set(held.filter((path) => path.startsWith(folder) && !path.endsWith('.md') && !path.slice(folder.length).includes('/'))).size;
 };
 
-const showsLoss = (card: string, text: string): boolean => oldLosses(text).length > 0 || [textOfStored(text), textOfLinked(text)].some(holdsRawHtml) || isMisread(card, text);
+export const showsLoss = (card: string, text: string): boolean =>
+  oldLosses(text).length > 0 || [textOfStored(text), textOfLinked(text)].some(holdsRawHtml) || isMisread(card, text);
+
+export const isSavedMail = (card: string): boolean => extensionOf(fileOf(card)) === 'eml';
 
 export type CardRead = { readonly card: string; readonly before: string; readonly now: string };
 export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: ReadonlyArray<string> };
@@ -136,6 +134,10 @@ export const daysStillAsked = (state: ChatsState, cards: ReadonlySet<string>): R
   Object.values(state.chats)
     .flatMap((chat) => Object.values(chat.days))
     .flatMap((day) => cutIn(day.held ?? [], cards).filter((card) => day.hash === '' || isUnpulled(card, day.versions, day.links)));
+
+// Which of these cards of a day wait for their file, also when the day waits for another reason.
+export const cardsUnpulled = ({ held, versions, links }: DayRecord, cards: ReadonlySet<string>): ReadonlyArray<string> =>
+  cutIn(held ?? [], cards).filter((card) => isUnpulled(card, versions, links));
 
 // The same for the chats: a day of these cards is made again, so its chat is read back to it.
 export const chatsAskedAgain = (state: ChatsState, cards: ReadonlySet<string>): ChatsState => {

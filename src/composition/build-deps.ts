@@ -633,7 +633,15 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
   });
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
-  const mendSources = createMendSources({ repairs, files, saveState: saveNow, logger, reader, kbRoot: config.kbRoot });
+  const mendSources = createMendSources({
+    repairs,
+    files,
+    saveState: saveNow,
+    logger,
+    reader,
+    kbRoot: config.kbRoot,
+    isOwn: async (path, text) => (await texts.whose(path, text)) === 'own',
+  });
   const chosen = createChosenStore(files, config.kbRoot);
   const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot), refusals });
   const splitTeams = createSplitTeams({ files, kbRoot: config.kbRoot, chosen, teams: team });
