@@ -6,6 +6,8 @@ export type CalendarReaderSeed = {
   // What the delta answers, and the cursor it hands back.
   readonly changes?: ReadonlyArray<EventChange>;
   readonly deltaLink?: string;
+  // A page came twice, so the delta is a part, with no cursor.
+  readonly cutShort?: boolean;
   // What the delta answers when read on from one cursor, in place of `changes`.
   readonly changesFrom?: Readonly<Record<string, ReadonlyArray<EventChange>>>;
   // Events keyed by id; one the delta names that is not here fails to read, the way one deleted
@@ -39,6 +41,7 @@ export const createCalendarReaderFake = (seed: CalendarReaderSeed = {}): Calenda
       const refused = refusal(cursor);
       if (refused !== undefined) return err(refused);
       const changes = (cursor === undefined ? undefined : seed.changesFrom?.[cursor]) ?? seed.changes ?? [];
+      if (seed.cutShort === true) return ok({ changes, cutShort: true });
       return ok(seed.deltaLink === undefined ? { changes } : { changes, deltaLink: seed.deltaLink });
     },
     event: async (eventId) => {

@@ -1,6 +1,6 @@
 import type { ChannelPost } from '../domain/channel-post.ts';
 import { err, ok } from '../domain/result.ts';
-import type { ChannelSummary, TeamReader, TeamReaderError, TeamSummary } from '../use-cases/ports/team-reader.ts';
+import type { ChannelSummary, TeamReader, TeamReaderError, TeamSummary, PostsDelta } from '../use-cases/ports/team-reader.ts';
 
 export type TeamReaderSeed = {
   readonly teams?: ReadonlyArray<TeamSummary>;
@@ -8,6 +8,8 @@ export type TeamReaderSeed = {
   // What a channel's delta answers with, keyed by channel id, plus the cursor it hands back.
   readonly posts?: Readonly<Record<string, ReadonlyArray<ChannelPost>>>;
   readonly deltaLinks?: Readonly<Record<string, string>>;
+  // The channels whose delta gave a page twice, so that it is a part, with no cursor.
+  readonly cutShort?: ReadonlyArray<string>;
   // What a channel's delta answers when read on from one cursor, in place of `posts`.
   readonly postsFrom?: Readonly<Record<string, ReadonlyArray<ChannelPost>>>;
   // The rendering of each post, keyed by post id; a post with no rendering here renders as its id.
@@ -32,6 +34,11 @@ export type TeamReaderFake = TeamReader & { readonly calls: Array<string>; reado
 const dayAsked = (channelId: string, cursor: string | undefined, since: string | undefined): ReadonlyArray<string> =>
   cursor === undefined ? [`${channelId}:${since ?? 'all'}`] : [];
 
+const withCursor = (seed: TeamReaderSeed, channelId: string, { deltaLink, posts }: PostsDelta): PostsDelta => {
+  if (seed.cutShort?.includes(channelId) === true) return { posts, cutShort: true };
+  return deltaLink === undefined ? { posts } : { posts, deltaLink };
+};
+
 export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake => {
   const calls: string[] = [];
   const days: string[] = [];
@@ -52,7 +59,7 @@ export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake 
       if (seed.failDelta !== undefined) return err(seed.failDelta);
       const deltaLink = seed.deltaLinks?.[channelId];
       const posts = (cursor === undefined ? undefined : seed.postsFrom?.[cursor]) ?? seed.posts?.[channelId] ?? [];
-      return ok({ posts, ...(deltaLink === undefined ? {} : { deltaLink }) });
+      return ok(withCursor(seed, channelId, { posts, ...(deltaLink === undefined ? {} : { deltaLink }) }));
     },
     postDeleted: async (teamId, channelId, postId) => {
       calls.push(`postDeleted:${postId}`);

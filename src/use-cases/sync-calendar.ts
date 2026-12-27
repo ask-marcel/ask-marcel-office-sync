@@ -1,4 +1,5 @@
 import { relative as pathBetween } from 'node:path/posix';
+import { cutShortNotes } from '../domain/page-twice.ts';
 import { renderEventAttachment, renderEventDocument } from '../domain/calendar-document.ts';
 import type { EventAttachmentLink, RenderEventInput } from '../domain/calendar-document.ts';
 import { AGENDA_FILE, agendaChanges, agendaEntries, agendaRange, agendaText, parseAgenda } from '../domain/agenda.ts';
@@ -720,17 +721,15 @@ const finish = async (
   input: SyncCalendarInput,
   before: CalendarState,
   done: Progressing,
-  deltaLink: string | undefined
+  { deltaLink, cutShort }: CalendarRead
 ): Promise<Result<SourceRun, StepError>> => {
   const saved = await save(deps, input, { ...done, state: cursorAfter(before, done, deltaLink, input.since) });
   if (!saved.ok) return saved;
   const agenda = await writeAgenda(deps, input, done);
   if (!agenda.ok) return agenda;
-  const summary = { ...done.summary, failed: done.summary.failed + agenda.value.length };
-  const notes = withGaveUp(
-    { ...done.notes, failed: [...done.notes.failed, ...agenda.value], givenUp: givenUpNotes(done.state.retry) },
-    gaveUpNotes(before.retry, done.state.retry)
-  );
+  const alsoFailed = [...cutShortNotes(CALENDAR_NAME, cutShort), ...agenda.value];
+  const summary = { ...done.summary, failed: done.summary.failed + alsoFailed.length };
+  const notes = withGaveUp({ ...done.notes, failed: [...done.notes.failed, ...alsoFailed], givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
   return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes });
 };
@@ -862,6 +861,6 @@ export const createSyncCalendar =
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;
-    const done = await finish(deps, input, state, linked.value, delta.value.deltaLink);
+    const done = await finish(deps, input, state, linked.value, delta.value);
     return done.ok ? ok({ ...done.value, ...(await repairedOf(repaired)) }) : done;
   };

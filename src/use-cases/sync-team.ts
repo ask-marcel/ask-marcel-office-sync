@@ -1,3 +1,4 @@
+import { cutShortNotes } from '../domain/page-twice.ts';
 import { newestRepliesLine, renderPostDocument } from '../domain/channel-document.ts';
 import { channelIndexPage } from '../domain/channel-index.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
@@ -629,7 +630,10 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   const searched = whole ? searchedFor(folded.state, channel, due.lost, delta.posts) : folded.state;
   const done = { ...folded, state: withMarks(searched, channel.id, delta.posts) };
   await writeIndex(context, done.state);
-  return ok({ ...done, state: withChannelCursor(done.state, channel.id, channel.name, cursorAfter(carried, done, delta.deltaLink), input.since) });
+  // Told as a part that failed: what the page behind it holds is asked for again.
+  const cut = cutShortNotes(channel.name, delta.cutShort);
+  const told = { ...done, summary: { ...done.summary, failed: done.summary.failed + cut.length }, notes: { ...done.notes, failed: [...done.notes.failed, ...cut] } };
+  return ok({ ...told, state: withChannelCursor(done.state, channel.id, channel.name, cursorAfter(carried, done, delta.deltaLink), input.since) });
 };
 
 // A post of no known channel is gone when each channel of the team in this copy was searched, in this run or

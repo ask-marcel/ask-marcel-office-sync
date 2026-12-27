@@ -11,7 +11,8 @@ export type ChannelSummary = { readonly id: string; readonly name: string };
 
 // What changed in a channel since the cursor, or the whole channel without one. Followed to its end
 // before it is handed back, so the cursor that comes with it stands for all of it.
-export type PostsDelta = { readonly posts: ReadonlyArray<ChannelPost>; readonly deltaLink?: string };
+// `cutShort` says that a page came twice: this is a part of it, and no cursor comes with it.
+export type PostsDelta = { readonly posts: ReadonlyArray<ChannelPost>; readonly deltaLink?: string; readonly cutShort?: boolean };
 
 // A post with more replies than the library reads: its text holds the newest ones only.
 export type CutPost = { readonly text: string; readonly newestReplies: number };
