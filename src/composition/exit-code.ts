@@ -1,3 +1,5 @@
+import { refusedOf } from '../domain/prune-summary.ts';
+import type { SourcePruned } from '../domain/prune-summary.ts';
 import type { Result } from '../domain/result.ts';
 import { REFUSED_PATHS } from '../use-cases/get-local.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
@@ -13,9 +15,9 @@ export const EXIT_DONE_WITH_FAILURES = 3;
 export const EXIT_LOCKED = 4;
 
 // A prune that stopped stopped the run; one whose files would not all delete finished with failures.
-export const pruneExitCode = (outcome: Result<ReadonlyArray<{ readonly stuck: number }>, unknown>): number => {
+export const pruneExitCode = (outcome: Result<ReadonlyArray<Pick<SourcePruned, 'stuck' | 'words'>>, unknown>): number => {
   if (!outcome.ok) return EXIT_STOPPED;
-  return outcome.value.some((source) => source.stuck > 0) ? EXIT_DONE_WITH_FAILURES : EXIT_DONE;
+  return outcome.value.some((source) => refusedOf(source) > 0) ? EXIT_DONE_WITH_FAILURES : EXIT_DONE;
 };
 
 export const exitCodeOf = (outcome: Result<ReadonlyArray<SourceRun>, unknown>): number => {
