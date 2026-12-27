@@ -32,17 +32,17 @@ const refusal = (path: string): { readonly ok: false; readonly error: FilesError
 // The disk keeps the note as it is, and takes each other file.
 const holdingNote = (disk: FilesFake): Files => ({ ...disk, writeText: async (path, text) => (path === NOTE ? refusal(path) : disk.writeText(path, text)) });
 
-// A repair that wants to write the note, in a run that comes to its end or not. The copies that it names.
-const repair = async (disk: Files, isEnded: boolean): Promise<ReadonlyArray<string>> => {
+// A repair that wants to write the note, or any other write, in a run that comes to its end or not. The copies that it names.
+const repair = async (disk: Files, isEnded: boolean, isRepair = true): Promise<ReadonlyArray<string>> => {
   const { files, words, repairs, texts } = runOver(disk);
-  repairs.name([NOTE]);
+  if (isRepair) repairs.name([NOTE]);
   await files.writeText(NOTE, NEW);
   if (isEnded) {
     words.told();
     await texts.settleTold();
   }
   await texts.save();
-  return repairs.copies();
+  return isRepair ? repairs.copies() : words.kept().unknown;
 };
 
 describe('the copy of a note that the disk does not let a repair write', () => {
@@ -54,12 +54,14 @@ describe('the copy of a note that the disk does not let a repair write', () => {
   });
 
   it('is named again when somebody deleted it, since another one is made then', async () => {
-    const disk = createFilesFake({ texts: { [NOTE]: MINE } });
-    await repair(holdingNote(disk), true);
-    disk.written.delete(COPY);
+    for (const isRepair of [true, false]) {
+      const disk = createFilesFake({ texts: { [NOTE]: MINE } });
+      await repair(holdingNote(disk), true, isRepair);
+      disk.written.delete(COPY);
 
-    expect(await repair(holdingNote(disk), true)).toEqual([COPY]);
-    expect(disk.written.get(COPY)).toBe(MINE);
+      expect(await repair(holdingNote(disk), true, isRepair)).toEqual([COPY]);
+      expect(disk.written.get(COPY)).toBe(MINE);
+    }
   });
 
   it('is named again after a run that was stopped', async () => {
@@ -124,5 +126,60 @@ describe('a note that went to the archive in a run before', () => {
 
       expect(words.kept()).toEqual({ changed: [], unknown: isThere ? [COPY] : [] });
     }
+  });
+});
+
+describe('a note that a run moves', () => {
+  const [OTHER, THERE] = ['kb/Mailbox/threads/t1/b.md', 'kb/_archive/2026-09-10/Mailbox/threads/t1/b.md'];
+
+  it('is a copy only in the archive, and only when it is a note', async () => {
+    const [table, moved] = ['kb/Mailbox/_meta/a.jsonl', 'kb/Mailbox/threads/t2/a.md'];
+    const { files, words } = runOver(createFilesFake({ texts: { [NOTE]: MINE, [table]: MINE } }));
+    await files.move(NOTE, moved);
+    await files.writeText(NOTE, NEW);
+    await words.wentAside(table, 'kb/_archive/2026-09-10/Mailbox/_meta/a.jsonl', MINE);
+    await words.wrote(table, NEW);
+
+    expect(words.kept()).toEqual({ changed: [], unknown: [] });
+  });
+
+  it('is no copy when it has the last text of this tool, and is one at once when a person changed that', async () => {
+    const disk = createFilesFake();
+    const first = runOver(disk);
+    for (const path of [NOTE, OTHER]) await first.files.writeText(path, NEW);
+    await first.texts.save();
+    disk.written.set(OTHER, MINE);
+    const { files, words } = runOver(disk);
+    await files.move(NOTE, COPY);
+    await files.move(OTHER, THERE);
+
+    expect(words.kept()).toEqual({ changed: [THERE], unknown: [] });
+    await files.writeText(NOTE, '# A\n');
+    expect(words.kept()).toEqual({ changed: [THERE], unknown: [] });
+  });
+
+  it('is no copy any more when it comes back, and each other one still is', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: MINE, [OTHER]: MINE } });
+    const { files, words } = runOver(disk);
+    await files.move(NOTE, COPY);
+    await files.move(OTHER, THERE);
+    await files.writeText(OTHER, NEW);
+    await files.move(COPY, NOTE);
+    await words.wrote(NOTE, NEW);
+    expect(words.kept()).toEqual({ changed: [], unknown: [THERE] });
+
+    await files.move(THERE, 'kb/Mailbox/threads/t2/b.md');
+    expect(words.kept()).toEqual({ changed: [], unknown: [] });
+  });
+
+  it('stays the one that waits for a new text when another one comes back', async () => {
+    const { files, words } = runOver(createFilesFake({ texts: { [NOTE]: MINE, [OTHER]: MINE } }));
+    await files.move(NOTE, COPY);
+    await files.move(OTHER, THERE);
+    await files.move(COPY, NOTE);
+    await files.writeText(OTHER, NEW);
+    await files.writeText(OTHER, '# A\n');
+
+    expect(words.kept()).toEqual({ changed: [], unknown: [THERE] });
   });
 });

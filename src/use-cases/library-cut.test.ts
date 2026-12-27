@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { DriveItem } from '../domain/drive-item.ts';
+import { changeState } from '../test-helpers/change-state.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { BUSY, FOLDERS, message, run } from '../test-helpers/repair-world.ts';
@@ -22,11 +23,12 @@ const items = { North: table('North'), South: table('South') };
 
 const worldOf = (text: string, drive: World['drive']): World => ({ text, drive: { items, markdown: { North: text, South: text }, ...drive } });
 
-const older = async (): Promise<FilesFake> => {
+const older = async (text = CUT): Promise<FilesFake> => {
   const files = createFilesFake(FOLDERS);
-  await run(files, { ...ASK, command: 'sync' }, worldOf(CUT, { pages: [{ items: Object.values(items), deltaLink: 'c1', skipped: 0 }] }));
+  await run(files, { ...ASK, command: 'sync' }, worldOf(text, { pages: [{ items: Object.values(items), deltaLink: 'c1', skipped: 0 }] }));
   return files;
 };
+const STATE = 'kb/SharePoint sites/Papers/.sync-state.json';
 const QUIET = { pages: [{ items: [], deltaLink: 'c2', skipped: 0 }] };
 
 describe('the wrong tables of a library', () => {
@@ -45,5 +47,15 @@ describe('the wrong tables of a library', () => {
 
     expect(files.written.get('kb/_sync-report.md')).toContain('its documents could not be listed');
     for (const shown of [dry, unread]) expect(shown).not.toContain('can be wrong');
+  });
+
+  it('leave no mark in the record of a copy without one, also when the run goes on with the queue of a stopped one', async () => {
+    const files = await older(RIGHT);
+    await changeState(files, STATE, (state) => state.replace('"pending": []', `"pending": [${JSON.stringify({ kind: 'convert', item: items.North })}]`));
+    expect(files.written.get(STATE)).not.toContain('"pending": []');
+    await run(files, ASK, worldOf(RIGHT, QUIET));
+
+    expect(files.written.get(STATE)).toContain('"pending": []');
+    expect(files.written.get(STATE)).not.toContain('cellsAsked');
   });
 });
