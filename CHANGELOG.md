@@ -18,8 +18,8 @@ keeps the addresses of the people in your chats and meetings, since two people c
 - Install it and run `ask-marcel-office-sync update` as usual. Nothing is downloaded again for this version, and no setting changes.
 - The first update writes the file with the people of your chats. The file for the meetings fills up from then on, when a meeting is
   new or changes.
-- What went to `_archive/` before because of a list that was not whole stays there. When a day of a chat or a task is missing at its
-  place, look for it in `_archive/`.
+- What went to `_archive/` before because of a list that was not whole stays there. When a day of a chat, a task, a card of a plan,
+  a list of a site or a conversation of a group is missing at its place, look for it in `_archive/`.
 - When you have two folders of one source, because it got another name at Microsoft, both stay. The README says which one to delete.
 - **From 0.3.0:** first read `How to update from 0.3.0` and `Known limits` under 0.4.0. They are true for this version too.
 
@@ -82,7 +82,8 @@ Two that stay, and that you can meet:
 
 New ones:
 
-- When Microsoft gives the same page two times at each run, that chat, plan or list gets nothing new until it stops. Each run says it.
+- When Microsoft gives the same page two times at each run, that chat, plan, list or group inbox gets nothing
+  new until it stops. Each run says it.
 - A chat that Teams does not list, and a meeting whose note was not written again since 0.4.0, have no line with their people.
 - If you go back to 0.4.0, the two files with the people stay as they are and get old.
 
