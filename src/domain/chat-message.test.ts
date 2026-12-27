@@ -151,4 +151,12 @@ describe('reading a chat message as the Teams substrate answers for it', () => {
     expect(chatMessageHtml({ ...substrateMessage, content: undefined })).toBeUndefined();
     expect(chatMessageHtml('1794536130123')).toBeUndefined();
   });
+
+  it('a message is of the signed-in person also when the id has capital letters on one side', () => {
+    const from = 'https://teams.example.com/v1/users/ME/contacts/8:orgid:0000-ABCD';
+
+    expect(parseChatMessage({ ...substrateMessage, from }, '0000-abcd')?.mine).toBe(true);
+    expect(parseChatMessage({ ...substrateMessage, from: from.toLowerCase() }, '0000-ABCD')?.mine).toBe(true);
+    expect(parseChatMessage({ ...substrateMessage, from }, '0000-abce')?.mine).toBe(false);
+  });
 });

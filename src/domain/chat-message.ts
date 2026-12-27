@@ -91,9 +91,9 @@ export const chatMessageHtml = (raw: unknown): string | undefined => {
   return plain || content.length === 0 ? undefined : withMarkers(content).html;
 };
 
-// The substrate names the writer by an address that ends `8:orgid:<the Microsoft Entra id>`.
+// The substrate names the writer by an address that ends `8:orgid:<the Microsoft Entra id>`. The letters of an id can be capitals.
 const mineOf = (raw: unknown, ownId: string | undefined): Pick<ChatMessage, 'mine'> =>
-  ownId === undefined ? {} : { mine: readString(raw, 'from')?.endsWith(`:${ownId}`) === true };
+  ownId === undefined ? {} : { mine: readString(raw, 'from')?.toLowerCase().endsWith(`:${ownId.toLowerCase()}`) === true };
 
 // An entry the client wrote (a call, a member added) carries an `event`. A message deleted in Teams
 // stays in the history with nothing in it, and is left out the same way. `ownId` is the id of the

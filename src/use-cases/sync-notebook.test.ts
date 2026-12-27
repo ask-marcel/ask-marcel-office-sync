@@ -255,7 +255,7 @@ describe('syncing a OneNote notebook', () => {
     const state = withPage(emptyNotebookState(NOTEBOOK), 'c', { file: `${ROOT}/2026/Budget/Q3.md`, lastModified: 'x', title: 'Q3', section: 'sec-b' });
     const unlisted = await run({ reader: { failPagesOf: ['sec-b'] }, files: { texts: { [STATE_PATH]: serializeNotebookState(state) } } });
     expect(unlisted.summary).toMatchObject({ converted: 2, archived: 0, failed: 1 });
-    expect(unlisted.notes.failed).toEqual([{ path: '2026/Budget', reason: 'Graph is busy' }]);
+    expect(unlisted.notes.failed).toEqual([{ path: '2026/Budget', reason: 'its pages could not be listed: Graph is busy' }]);
     expect(stateOf(unlisted.files).pages['c']).toBeDefined();
   });
 
@@ -292,7 +292,7 @@ describe('syncing a OneNote notebook', () => {
       run({ reader: { failPagesOf: ['sec-b'] }, files: { texts: carried === undefined ? {} : { [STATE_PATH]: carried.files.written.get(STATE_PATH) ?? '' } } });
     const third = await failing(await failing(await failing()));
     const fourth = await failing(third);
-    const budget = [{ path: '2026/Budget', reason: 'Graph is busy' }];
+    const budget = [{ path: '2026/Budget', reason: 'its pages could not be listed: Graph is busy' }];
 
     expect(third.notes.gaveUp).toEqual(budget);
     expect(third.summary.failed).toBe(1);

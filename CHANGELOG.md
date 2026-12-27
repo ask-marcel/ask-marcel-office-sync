@@ -29,6 +29,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - The sentence of a repair on the screen and in the report has new words: "1 note was written again, and somebody may have written in the
   old one" (it was "1 note in which somebody had written was written again").
 - The screen and the report do not say any more that somebody had written in a note when the tool cannot know it.
+- A section of a notebook and a list of a site that Microsoft refuses are named with what was refused: "its pages could not be listed"
+  and "its columns or rows could not be read". Until now only the words of Microsoft stood there.
+- A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 
 ## 0.4.0 (2026-12-27)
 

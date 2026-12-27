@@ -218,8 +218,8 @@ describe('syncing the lists of a SharePoint site', () => {
 
     expect(done.summary).toMatchObject({ converted: 0, failed: 2, archived: 0 });
     expect(done.notes.failed).toEqual([
-      { path: 'Projects', reason: 'Graph is busy' },
-      { path: 'Issues', reason: 'Graph is busy' },
+      { path: 'Projects', reason: 'its columns or rows could not be read: Graph is busy' },
+      { path: 'Issues', reason: 'its columns or rows could not be read: Graph is busy' },
     ]);
     expect(stateOf(done.files).lists['issues']).toBeDefined();
   });
@@ -241,7 +241,7 @@ describe('syncing the lists of a SharePoint site', () => {
       run({ reader: { failRowsOf: ['issues'] }, files: { texts: carried === undefined ? {} : { [STATE_PATH]: carried.files.written.get(STATE_PATH) ?? '' } } });
     const third = await failing(await failing(await failing()));
     const fourth = await failing(third);
-    const issues = [{ path: 'Issues', reason: 'Graph is busy' }];
+    const issues = [{ path: 'Issues', reason: 'its columns or rows could not be read: Graph is busy' }];
 
     expect(third.notes.gaveUp).toEqual(issues);
     expect(third.summary.failed).toBe(1);

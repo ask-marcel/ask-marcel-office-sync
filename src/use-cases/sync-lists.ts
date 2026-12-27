@@ -11,7 +11,7 @@ import type { ListColumn, ListItem, SharePointList } from '../domain/sharepoint-
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
-import type { ListReader } from './ports/list-reader.ts';
+import type { ListReader, ListReaderError } from './ports/list-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
@@ -98,10 +98,11 @@ type Read = TableRead | { readonly list: SharePointList; readonly table?: undefi
 const hasTable = (read: Read): read is TableRead => read.table !== undefined;
 
 const readOne = async (deps: SyncListsDeps, siteId: string, list: SharePointList): Promise<Read> => {
+  const unread = (error: ListReaderError): Read => ({ list, failed: `its columns or rows could not be read: ${error.message}` });
   const columns = await deps.reader.columns(siteId, list.id);
-  if (!columns.ok) return { list, failed: columns.error.message };
+  if (!columns.ok) return unread(columns.error);
   const rows = await deps.reader.rows(siteId, list.id);
-  if (!rows.ok) return { list, failed: rows.error.message };
+  if (!rows.ok) return unread(rows.error);
   const shown = columns.value.filter(isShownColumn).map((column) => column.name);
   return { list, table: { columns: columns.value, rows: rows.value, fingerprint: listFingerprint(shown, rows.value) } };
 };

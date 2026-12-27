@@ -137,7 +137,7 @@ const listPages = async (deps: SyncNotebookDeps, notebook: Notebook, sections: R
     const answer = await deps.reader.pages(notebook, section.id);
     if (!answer.ok) {
       unreadSections.push(section.id);
-      unread.push({ id: sectionKey(section), name: placeOf(section), reason: answer.error.message });
+      unread.push({ id: sectionKey(section), name: placeOf(section), reason: `its pages could not be listed: ${answer.error.message}` });
       continue;
     }
     listed.push(sectionKey(section));
