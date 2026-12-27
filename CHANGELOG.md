@@ -12,12 +12,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
-- When Microsoft gives the same page of a list two times (not of a chat), the source is named as failed and the run ends with exit code 3. Until now
+- When Microsoft gives the same page of a list two times, the source is named as failed and the run ends with exit code 3. Until now
   the run took the part as the full list and said nothing.
 
 ### Repaired
 
-- **A list that Microsoft gives in part is not taken as whole.** For tasks, plans, lists of a site and conversations of a group,
+- **A list that Microsoft gives in part is not taken as whole.** For the messages of a chat, tasks, plans, lists of a site and conversations of a group,
   what stood behind the repeated page could go to `_archive/` as deleted. Such a list is refused now, its notes stay, and the next
   run asks again. A mail folder, a library, the calendar and a channel still bring what they gave, and say that it is a part.
 - A prune deletes the leftover files of stopped runs too (a name that ends in `.~` and six characters), when their last write was

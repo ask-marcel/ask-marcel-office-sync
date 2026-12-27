@@ -5,6 +5,7 @@ import { chatMessageHtml, parseChatMessage } from '../domain/chat-message.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import type { ChatReader, ChatReaderError } from '../use-cases/ports/chat-reader.ts';
 import type { EmbeddedImage } from '../use-cases/ports/drive-reader.ts';
 import { openLink } from './drive-reader-marcel.ts';
@@ -41,6 +42,14 @@ const onwardFrom = (page: unknown, more: string, cursor: string, seen: Set<strin
   if (next === undefined || seen.has(next)) return undefined;
   seen.add(next);
   return next;
+};
+
+// The same for the messages of one chat. More of them and no way on is a refusal: a day that is not named would be taken as
+// one with no message left, and its note put aside.
+const onwardInChat = (page: unknown, seen: Set<string>): Result<string | undefined, ChatReaderError> => {
+  const next = onwardFrom(page, 'hasMore', 'nextSyncState', seen);
+  const cut = next === undefined && isRecord(page) && page['hasMore'] === true;
+  return cut ? err({ kind: 'permanent', message: PAGE_TWICE }) : ok(next);
 };
 
 const toPicture = (entry: unknown): ReadonlyArray<EmbeddedImage> => {
@@ -139,8 +148,9 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
         const page: Result<unknown, ChatReaderError> = only ?? (await substrate(HISTORY, params));
         if (!page.ok) return page;
         read.push(...listAt(page.value, 'messages').flatMap((entry) => readMessage(entry, ownId)));
-        const next = onwardFrom(page.value, 'hasMore', 'nextSyncState', seen);
-        params = next === undefined ? undefined : { ...always, syncState: next };
+        const next = onwardInChat(page.value, seen);
+        if (!next.ok) return next;
+        params = next.value === undefined ? undefined : { ...always, syncState: next.value };
       }
       // Teams also hands back a message written before the day when it changed after it. One message
       // is not its day, so it is left out, as the port says.
