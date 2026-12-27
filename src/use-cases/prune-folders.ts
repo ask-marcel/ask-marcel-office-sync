@@ -1,12 +1,14 @@
-import { archiveUnits, pickedUnits } from '../domain/prune-folders.ts';
+import { archiveUnits, copyUnits, pickedUnits } from '../domain/prune-folders.ts';
 import type { FolderFile } from '../domain/prune-folders.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
 import { ok } from '../domain/result.ts';
+import { isBefore } from '../domain/sync-window.ts';
 import type { Files } from './ports/files.ts';
 import type { PruneDisk } from './ports/prune-disk.ts';
+import type { OwnWords } from './own-words.ts';
 import type { SourcePrune } from './prune-steps.ts';
 
-export type FolderPruneDeps = { readonly files: Pick<Files, 'listDirectoryNames'>; readonly disk: PruneDisk; readonly kbRoot: string };
+export type FolderPruneDeps = { readonly files: Pick<Files, 'listDirectoryNames'>; readonly disk: PruneDisk; readonly kbRoot: string; readonly words?: OwnWords };
 
 const filesUnder = async (deps: FolderPruneDeps, folder: string): Promise<ReadonlyArray<FolderFile>> => {
   const listed = await deps.disk.tree(folder);
@@ -23,11 +25,20 @@ const namesUnder = async (deps: FolderPruneDeps, folder: string): Promise<Readon
 const noState = (name: string, root: string, units: ReadonlyArray<PruneUnit>): ReadonlyArray<SourcePrune> =>
   units.length === 0 ? [] : [{ name, root, units, owed: [], commit: async () => ok(undefined), indexes: async () => undefined }];
 
-// The day folders of `_archive/`.
-export const archivePrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArray<SourcePrune>> => {
+// Whether each file of a day folder can go. Only an old folder is looked at.
+const isWhole = async (words: OwnWords | undefined, unit: PruneUnit, limit: string): Promise<boolean> => {
+  if (words === undefined || !isBefore(unit.facts.age ?? limit, limit)) return true;
+  for (const path of unit.files) if (['changed', 'unknown'].includes(await words.judge(path))) return false;
+  return true;
+};
+
+// The day folders of `_archive/`. One with a copy that must stay is judged copy by copy.
+export const archivePrunes = async (deps: FolderPruneDeps, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
   const root = `${deps.kbRoot}/_archive`;
   const folders = await Promise.all((await namesUnder(deps, root)).map(async (name) => ({ name, files: (await filesUnder(deps, `${root}/${name}`)).map((file) => file.path) })));
-  return noState('_archive', root, archiveUnits(deps.kbRoot, folders));
+  const units: PruneUnit[] = [];
+  for (const unit of archiveUnits(deps.kbRoot, folders)) units.push(...((await isWhole(deps.words, unit, limit)) ? [unit] : copyUnits(deps.kbRoot, unit)));
+  return noState('_archive', root, units);
 };
 
 // What `ask-marcel-office-sync get` fetched: each thread folder under `Picked/Mailbox/threads/`, and each file under
