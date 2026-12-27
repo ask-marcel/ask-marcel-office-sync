@@ -99,6 +99,9 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
+  // The notes that went to the archive and of which no record tells, by the path that they left. One counts only when a new text
+  // comes to that path: else its item is gone at the source, and nothing took its place.
+  const leftFor = new Map<string, string>();
   // A copy that is there and that a run named before is not named again.
   const keepOne = async (path: string, held: Content): Promise<Result<void, FilesError>> => {
     const last = ofRun.get(path);
@@ -114,10 +117,13 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     if (!isGuarded(kbRoot, from) || !isInArchive(to)) return;
     const last = ofRun.get(from);
     const whose = await texts.whose(from, held);
-    if (whose !== 'own' && last !== contentCode(held)) (whose === 'changed' || last !== undefined ? changed : unknown).push(to);
+    if (whose === 'own' || last === contentCode(held)) return;
+    if (whose === 'changed' || last !== undefined) changed.push(to);
+    else leftFor.set(from, to);
   };
   const cameBack = (copy: string): void => {
     for (const copies of [changed, unknown]) if (copies.includes(copy)) copies.splice(copies.indexOf(copy), 1);
+    for (const [from, to] of leftFor) if (to === copy) leftFor.delete(from);
   };
   const isOurs = (path: string, content: Content): boolean => (typeof content === 'string' ? isGuarded(kbRoot, path) : isFileGuarded(kbRoot, path));
   const carry = (to: string, from: ReadonlyArray<string>): void => {
@@ -149,6 +155,9 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       under.delete(path);
       if (written === undefined && held !== undefined) heldBack.set(path, held);
       if (written === undefined || !isOurs(path, written)) return;
+      const aside = leftFor.get(path);
+      if (aside !== undefined) unknown.push(aside);
+      leftFor.delete(path);
       const isDoubted = doubted.has(path);
       mixed.delete(path);
       ofRun.delete(path);
@@ -177,6 +186,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     restart: () => {
       refused.clear();
       heldBack.clear();
+      leftFor.clear();
       changed.length = 0;
       unknown.length = 0;
     },

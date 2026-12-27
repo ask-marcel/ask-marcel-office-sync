@@ -110,6 +110,8 @@ export type Said = {
   readonly listed: <T>(both: ReadonlyArray<T>) => ReadonlyArray<T>;
   // One on which each save of a record is slow, so that the next one waits.
   readonly saveClock?: () => number;
+  // The task of the second list is deleted.
+  readonly noTasks?: boolean;
 };
 
 const AS_MADE: Said = { edited: DAY, called: (name) => name, listed: (both) => both };
@@ -179,7 +181,7 @@ const wired = (files: Files, now: string, said: Said): { readonly runSync: RunSy
         { id: 'l2', name: called('Tasks', 'second') },
       ]),
       tasks: {
-        l2: [{ ...TODO, id: 't9', title: 'Other', notes: edited, lastModified: edited }],
+        l2: said.noTasks === true ? [] : [{ ...TODO, id: 't9', title: 'Other', notes: edited, lastModified: edited }],
         l1: [TODO, { ...TODO, id: 't2', title: 'Write' }, { ...TODO, id: 't3', title: 'Read' }],
       },
     }),
