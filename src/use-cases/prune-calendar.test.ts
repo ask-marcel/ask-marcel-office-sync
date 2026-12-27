@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { CalendarState, EventRecord } from '../domain/calendar-state.ts';
 import { emptyCalendarState, serializeCalendarState } from '../domain/calendar-state.ts';
+import type { MeetingLine } from '../domain/people-index.ts';
 import type { ItemAge } from '../domain/prune-mark.ts';
 import { ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -125,5 +126,26 @@ describe('pruning the events of the calendar', () => {
     await prune(files);
 
     expect(files.written.get(AGENDA)).toBe(`${JSON.stringify({ ...line, note: null, ...shown })}\n${JSON.stringify(other)}\n`);
+  });
+
+  it('the people of a pruned event leave the file of the people, and those of the others stay', async () => {
+    const people = 'kb/Calendar/_meta/people.jsonl';
+    const [old, late] = ['{"event_id":"old","start":"2026-09-01T09:00:00Z"}\n', '{"event_id":"late","start":"2026-12-10T09:00:00Z"}\n'];
+    const files = diskOf(
+      stateOf({ old: event('Old', '2026-09-01'), late: event('Late', '2026-12-10') }, { old: { end: '2026-09-01T10:00:00Z' }, late: { end: '2026-12-10T10:00:00Z' } }),
+      { [people]: `${old}${late}` }
+    );
+    await prune(files);
+
+    expect(files.written.get(people)).toBe(late);
+  });
+
+  it('the people of a pruned event leave the state too, when the disk had not taken their line yet', async () => {
+    const lineOf = (id: string): MeetingLine => ({ event_id: id, series_id: null, series: false, start: '', cancelled: false, response: '', organizer: null, attendees: [] });
+    const state = stateOf({ old: event('Old', '2026-09-01'), late: event('Late', '2026-12-10') }, { old: { end: '2026-09-01T10:00:00Z' }, late: { end: '2026-12-10T10:00:00Z' } });
+    const files = diskOf({ ...state, peopleOwed: ['old', 'late'].map(lineOf) });
+    await prune(files);
+
+    expect(JSON.parse(files.written.get(STATE) ?? '{}').peopleOwed).toEqual([lineOf('late')]);
   });
 });

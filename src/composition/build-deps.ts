@@ -422,6 +422,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
   const refusals = createRunRefusals();
   const files = refusals.over(whileRunning(ledger.files, waits));
+  const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
+  const appendRow: AppendText = async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text));
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
   // What a repair saves before notes are written on the word of it.
@@ -580,7 +582,21 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // The calendar counts its days where the mailbox counts them.
   const calendar = given(overrides.calendar, () => createCalendarReaderFromCall(createMarcelCall(api), convertBytes));
   const syncCalendar = lastTries.fromZero(
-    createSyncCalendar({ repairs, lastTries, reader: calendar, files, saveNow, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown })
+    createSyncCalendar({
+      appendText: appendRow,
+      repairs,
+      lastTries,
+      reader: calendar,
+      files,
+      saveNow,
+      clock,
+      logger,
+      progress,
+      kbRoot: config.kbRoot,
+      timezone: config.timezone,
+      pathBudget,
+      writeDown,
+    })
   );
   // A chat pulls the files its messages shared the way a mail thread pulls a linked file, so it takes
   // the drive reader and the converter the libraries use.
@@ -803,13 +819,12 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     seconds.show();
     return ran;
   };
-  const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
   // The change file and the problem file grow the same way: no row of a source that was stopped, and none
   // without a look at the lock.
   const { onDisk } = waits;
   const openChangeLog = createOpenChangeLog({
     ...runFolders,
-    appendText: async (path, text) => onDisk(async () => runFolders.appendText(path, text)),
+    appendText: appendRow,
     files,
     logger,
     kbRoot: config.kbRoot,
