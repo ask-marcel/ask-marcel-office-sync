@@ -31,7 +31,9 @@ import {
   serializeSiteState,
   withDrive,
 } from '../domain/site-state.ts';
-import { CARRIED_MENDED, mendedRemark } from '../domain/mended-notes.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import { CARRIED_MENDED, CELLS_ASKED, cutCellsRemark, mendedRemark } from '../domain/mended-notes.ts';
+import type { CarriedMark } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
 import { peekAt } from './peek-at.ts';
@@ -65,10 +67,10 @@ import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
-import { askAgain, countRepaired, lackingNotes, shownLacking } from './lacking-notes.ts';
+import { askAgain, countRepaired, cutTables, lackingNotes, shownLacking, tablesLeft } from './lacking-notes.ts';
 import type { AskedAgain } from './lacking-notes.ts';
-import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
-import type { WrongPage } from './mend-carried.ts';
+import { NO_CELLS, mendCarried, mendCells, mendPages, unmended, wrongPages } from './mend-carried.ts';
+import type { Mended, WrongPage } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
 import { saveStateWith } from './paced-states.ts';
@@ -250,9 +252,12 @@ const unread = (
   deps: SyncSiteDeps,
   drive: DriveSummary,
   error: StepError
-): Result<{ readonly state?: SiteState; readonly summary: RunSummary; readonly notes: Partial<RunNotes>; readonly mended: number }, StepError> => {
+): Result<
+  { readonly state?: SiteState; readonly summary: RunSummary; readonly notes: Partial<RunNotes>; readonly mended: number; readonly cut: ReadonlyArray<string> },
+  StepError
+> => {
   deps.logger.warn('sync.library-unread', { driveId: drive.id, cause: error.cause });
-  return ok({ mended: 0, summary: { ...EMPTY, failed: 1 }, notes: { failed: [{ path: drive.name, reason: `its documents could not be listed: ${error.message}` }] } });
+  return ok({ mended: 0, cut: [], summary: { ...EMPTY, failed: 1 }, notes: { failed: [{ path: drive.name, reason: `its documents could not be listed: ${error.message}` }] } });
 };
 
 // A run that reaches further back than the cursor of one of its libraries reads it whole and gets the old
@@ -273,6 +278,7 @@ export const createSyncSite =
     let summary = EMPTY;
     let notes = NO_NOTES;
     let mended = 0;
+    const cut: string[] = [];
     const refusedParts: RefusedPart[] = [];
     let later: ReadonlyArray<ReportEntry> = [];
     for (const drive of input.drives) {
@@ -288,6 +294,7 @@ export const createSyncSite =
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
       mended += outcome.value.mended;
+      cut.push(...outcome.value.cut.map((note) => relativeTo(deps.kbRoot, note)));
       // The next library can stop the run, and what this one said after its last document is in no row yet.
       const recorded = await recordNotes({ ...input, later }, notes);
       if (!recorded.ok) return recorded;
@@ -298,7 +305,7 @@ export const createSyncSite =
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
-    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...remarkOf(mended, input.site.name), ...refusedOf(refusedParts) });
+    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...remarkOf(mended, cut, input.site.name), ...refusedOf(refusedParts) });
   };
 
 const refusedPartOf = (drive: DriveSummary, tried: Result<unknown, StepError>): ReadonlyArray<RefusedPart> =>
@@ -309,9 +316,9 @@ const laterOf = (later: ReadonlyArray<ReportEntry>, tried: Result<unknown, StepE
 
 const refusedOf = (refusedParts: ReadonlyArray<RefusedPart>): Pick<SourceRun, 'refusedParts'> => (refusedParts.length === 0 ? {} : { refusedParts });
 
-const remarkOf = (mended: number, site: string): Pick<SourceRun, 'remark'> => {
-  const remark = mendedRemark(mended, site);
-  return remark === undefined ? {} : { remark };
+const remarkOf = (mended: number, cut: ReadonlyArray<string>, site: string): Pick<SourceRun, 'remark'> => {
+  const lines = [mendedRemark(mended, site), cutCellsRemark(cut, site)].filter((line) => line !== undefined);
+  return lines.length === 0 ? {} : { remark: lines.join('\n') };
 };
 
 export const REPORT_FILE_NAME = '_sync-report.md';
@@ -395,7 +402,8 @@ const save = async (deps: SavesState, path: string, state: SiteState, dryRun: bo
 type DriveOutcome = { readonly state: SiteState; readonly summary: RunSummary; readonly notes: RunNotes };
 
 // `mended` is how many files of an older version got a part of their text that they lacked.
-type DriveSynced = DriveOutcome & { readonly mended: number };
+// `cut` are the notes of tables that stay cut at the wrong places.
+type DriveSynced = DriveOutcome & { readonly mended: number; readonly cut: ReadonlyArray<string> };
 
 // The files of a library that lacked a part and are whole by the time it is asked, for a run that ends and for one that
 // stops. `kept` is told the library as it is after each document that is saved.
@@ -422,20 +430,22 @@ const nameLacking = (deps: SyncSiteDeps, held: DriveState | undefined): void => 
 const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveSynced, StepError>> => {
   const queued = await queueWork(deps, input, drive, state, statePath);
   if (!queued.ok) return queued;
-  if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
+  if (input.dryRun)
+    return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0, cut: [] });
   const { repaired, kept } = await repairsOf(deps, input, queued.value.state.drives[drive.id]);
   const pages = await pagesToMend(deps, queued.value.state.drives[drive.id]);
   nameLacking(deps, queued.value.state.drives[drive.id]);
   const { unplaced } = queued.value;
   const done = await processQueue(deps, { ...input, reported: soFar(input, unplaced) }, { drive, statePath, kept }, queued.value.state);
   if (!done.ok) return done;
-  const carried = await mendDrive(deps, drive.id, done.value, pages);
+  const carried = await mendDrive(deps, drive.id, done.value, { pages, hasTables: queued.value.tables.length > 0 });
   input.beforeStop?.({ mended: async () => carried.mended });
   const stamped = await stampDrive(deps, drive.id, carried.outcome);
   const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
   return ok({
     state: stamped.state,
     mended: carried.mended + (await repaired(after)),
+    cut: [...carried.left, ...(await tablesLeft(deps.files, queued.value.tables, queued.value.state.drives[drive.id], after))],
     summary: add(stamped.summary, { failed: unplaced.tried }),
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,
@@ -451,14 +461,35 @@ const mendDrive = async (
   deps: SyncSiteDeps,
   driveId: string,
   done: DriveOutcome,
-  pages: ReadonlyArray<WrongPage>
-): Promise<{ readonly outcome: DriveOutcome; readonly mended: number }> => {
+  owed: OwedNotes
+): Promise<{ readonly outcome: DriveOutcome; readonly mended: number; readonly left: ReadonlyArray<string> }> => {
   const held = done.state.drives[driveId];
-  if (held === undefined || held.carriedMended === true) return { outcome: done, mended: 0 };
-  const [carried, read] = [await mendCarried(deps, outputsIn(held)), await mendPages(deps, pages)];
-  const [mended, refused] = [carried.mended + read.mended, [...carried.refused, ...read.refused]];
-  if (refused.length === 0) return { outcome: { ...done, state: withDrive(done.state, driveId, { ...held, ...CARRIED_MENDED }) }, mended };
-  return { outcome: { ...done, summary: add(done.summary, { failed: refused.length }), notes: mergeNotes(done.notes, { failed: unmended(deps.kbRoot, refused) }) }, mended };
+  if (held === undefined) return { outcome: done, mended: 0, left: [] };
+  const all = await mendedOnce(deps, held, owed);
+  const { refused, left, mended } = all;
+  if (refused.length === 0) return { outcome: all.marks === undefined ? done : { ...done, state: withDrive(done.state, driveId, { ...held, ...all.marks }) }, mended, left };
+  return { outcome: { ...done, summary: add(done.summary, { failed: refused.length }), notes: mergeNotes(done.notes, { failed: unmended(deps.kbRoot, refused) }) }, mended, left };
+};
+
+type MendedOnce = Mended & { readonly left: ReadonlyArray<string>; readonly marks?: CarriedMark };
+
+// What the queue asked for again. The mark for the tables comes after the ones in a zip too, and only when there was one, so
+// the record of a copy without any stays as it is.
+type OwedNotes = { readonly pages: ReadonlyArray<WrongPage>; readonly hasTables: boolean };
+
+// Both repairs from the disk, each while its mark is missing. `marks` are those to set when no note was refused.
+const mendedOnce = async (deps: SyncSiteDeps, held: DriveState, { pages, hasTables }: OwedNotes): Promise<MendedOnce> => {
+  const files = outputsIn(held);
+  const cells = held.cellsAsked === true ? NO_CELLS : await mendCells(deps, files);
+  const found = cells.isFound || hasTables ? CELLS_ASKED : undefined;
+  if (held.carriedMended === true) return { ...cells, marks: found };
+  const [carried, read] = [await mendCarried(deps, files), await mendPages(deps, pages)];
+  return {
+    mended: cells.mended + carried.mended + read.mended,
+    refused: [...cells.refused, ...carried.refused, ...read.refused],
+    left: cells.left,
+    marks: { ...CARRIED_MENDED, ...found },
+  };
 };
 
 // The notes a library holds from before ask-marcel-office-sync kept the ids get them one time, after its queue, from
@@ -501,7 +532,12 @@ const gaveUpNotes = (before: DriveState | undefined, after: DriveState | undefin
 const queueUnder = (held: DriveState, since: string | undefined): DriveState =>
   held.pending.length === 0 || !narrows(held.since, since) ? held : { ...held, since, pending: withinReach(held.pending, held.items, since) };
 
-type Queued = { readonly state: SiteState; readonly unplaced: Pick<TriedReads, 'tried' | 'failed'> & { readonly gaveUp: ReadonlyArray<ReportEntry> } };
+// `tables` are the documents whose note an earlier version cut at the wrong places, and that this run asked for again.
+type Queued = {
+  readonly state: SiteState;
+  readonly tables: ReadonlyArray<string>;
+  readonly unplaced: Pick<TriedReads, 'tried' | 'failed'> & { readonly gaveUp: ReadonlyArray<ReportEntry> };
+};
 
 // A run that only finishes a queue reads nothing by id, and still names what is waiting to be placed.
 const stillUnplaced = (ledger: Attempts | undefined): Queued['unplaced'] => {
@@ -520,10 +556,10 @@ const resumeQueue = async (
 ): Promise<Result<Queued, StepError>> => {
   const unplaced = stillUnplaced(queue.known.unplaced);
   deps.logger.info('sync.resuming', { driveId: queue.driveId, pending: queue.known.pending.length });
-  if (queue.known === queue.held) return ok({ state, unplaced });
+  if (queue.known === queue.held) return ok({ state, unplaced, tables: [] });
   const next = withDrive(state, queue.driveId, queue.known);
   const saved = await save(deps, statePath, next, input.dryRun);
-  return saved.ok ? ok({ state: next, unplaced }) : saved;
+  return saved.ok ? ok({ state: next, unplaced, tables: [] }) : saved;
 };
 
 // Version 0.3.0 left a PDF that a password closes on the disk with no note, and recorded nothing for it.
@@ -561,6 +597,8 @@ const logMoves = (deps: SyncSiteDeps, driveId: string, moves: ReadonlyArray<Fold
   if (moves.length > 0) deps.logger.info('sync.folders-moved', { driveId, folders: moves.length, documents: followed.found.length });
 };
 
+type OnceMore = AskedAgain & { readonly tables: ReadonlyArray<string> };
+
 // What an older version left without its note or without a part of it, which this run converts one more time.
 const onceMore = async (
   deps: SyncSiteDeps,
@@ -568,11 +606,12 @@ const onceMore = async (
   drive: DriveSummary,
   known: DriveState,
   items: ReadonlyArray<DriveItem>
-): Promise<Result<AskedAgain, DriveReaderError>> => {
+): Promise<Result<OnceMore, DriveReaderError>> => {
   const locked = await lockedPdfs(deps, input, drive, known);
-  const lacking = await lackingNotes(deps.files, known);
+  const tables = await cutTables(deps.files, known);
+  const lacking = [...new Set([...(await lackingNotes(deps.files, known)), ...tables])];
   const asked = await askAgain(deps, { driveId: drive.id, concurrency: input.concurrency, maxBytes: input.maxBytes, known, lacking, items });
-  return asked.ok ? ok({ ...asked.value, again: [...locked, ...asked.value.again] }) : asked;
+  return asked.ok ? ok({ ...asked.value, again: [...locked, ...asked.value.again], tables }) : asked;
 };
 
 // The row first: a read by id that was refused for the last time is not named again.
@@ -601,7 +640,7 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const items = listedItems(known, swept.value, followed.value.found);
   const asked = await onceMore(deps, input, drive, known, items);
   if (!asked.ok) return refusedStep('enumerate', asked.error);
-  const { again, refused, lacking } = asked.value;
+  const { again, refused, lacking, tables } = asked.value;
   const listed = new Set(items.map((item) => item.id));
   const reads = triedReads(stillHeld(known, items), [], [...followed.value.refused, ...refused], today);
   const cut = cutShortNotes(drive.name, swept.value.cutShort);
@@ -617,7 +656,7 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
     lacking,
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
-  return saveQueue(deps, input, statePath, { state: withDrive(state, drive.id, queued), unplaced });
+  return saveQueue(deps, input, statePath, { state: withDrive(state, drive.id, queued), unplaced, tables });
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back

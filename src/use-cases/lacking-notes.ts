@@ -9,6 +9,7 @@ import type { Unread } from '../domain/retry-ledger.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
 import { holdsRawHtml } from '../domain/saved-mail.ts';
 import type { DriveState } from '../domain/site-state.ts';
+import { hasCutCells } from '../domain/cut-cells.ts';
 import { hasWrongLetters } from '../domain/wrong-letters.ts';
 import { peekAt } from './peek-at.ts';
 import { notFound } from './graph-status.ts';
@@ -26,7 +27,7 @@ const LOST_FILES = 'eml';
 const MAILS: ReadonlySet<string | undefined> = new Set(['eml', 'msg']);
 
 const isToMend = (path: string, note: string): boolean =>
-  oldLosses(note).length > 0 || (MAILS.has(extensionOf(path)) && holdsRawHtml(withoutFrontMatter(note))) || hasWrongLetters(path, note);
+  oldLosses(note).length > 0 || (MAILS.has(extensionOf(path)) && holdsRawHtml(withoutFrontMatter(note))) || hasWrongLetters(path, note) || hasCutCells(path, note);
 
 // The documents whose note lacks a part that version 0.3.0 left out, a big table or the quoted earlier mails,
 // holds a mail as raw HTML, or was read in the wrong character set. Looked for one time, on the disk. A note that the disk does not give now counts as one,
@@ -44,6 +45,41 @@ const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promi
 
 export const lackingNotes = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> =>
   known.lacking?.filter((id) => known.items[id] !== undefined) ?? lookFor(files, known);
+
+// One that the disk does not give now counts as one, since nobody can tell.
+const isCutNote = async (files: Pick<Files, 'readText'>, path: string, note: string): Promise<boolean> => {
+  const text = await peekAt(files, note);
+  return text.ok ? hasCutCells(path, text.value) : text.error.kind !== 'not-found';
+};
+
+// The CSV files whose note an earlier version cut at the wrong places, looked for until one is found and asked for.
+export const cutTables = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> => {
+  if (known.cellsAsked === true) return [];
+  const found: string[] = [];
+  for (const [id, entry] of Object.entries(known.items)) {
+    const note = extensionOf(entry.path) === 'csv' ? noteOf(entry.outputs) : undefined;
+    if (note !== undefined && (await isCutNote(files, entry.path, note))) found.push(id);
+  }
+  return found;
+};
+
+const isWaiting = (after: DriveState | undefined, id: string): boolean => after?.lacking?.includes(id) === true || after?.retry[id] !== undefined;
+
+// Of these, the notes that stay as they were: the file waits for another try, or is gone at the source.
+export const tablesLeft = async (
+  files: Pick<Files, 'readText'>,
+  tables: ReadonlyArray<string>,
+  queued: DriveState | undefined,
+  after: DriveState | undefined
+): Promise<ReadonlyArray<string>> => {
+  const left: string[] = [];
+  for (const id of tables) {
+    const note = noteOf(outputsOf(after, id));
+    const isRead = queued?.lacking?.includes(id) === true && !isWaiting(after, id);
+    if (!isRead && note !== undefined && hasCutCells(pathOf(after, id), (await noteIn(files, after, id)) ?? '')) left.push(note);
+  }
+  return left;
+};
 
 const outputsOf = (known: DriveState | undefined, id: string): ReadonlyArray<string> => known?.items[id]?.outputs ?? [];
 
