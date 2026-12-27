@@ -20,6 +20,10 @@ export const withNoteGate = (files: Files, words: WordGuard): Files => {
     if (held.ok) return held.value === next ? ok(undefined) : words.keep(path, held.value);
     return held.error.kind === 'not-found' ? ok(undefined) : err({ kind: 'write-failed', path, message: held.error.message });
   };
+  const textAt = async (path: string): Promise<string | undefined> => {
+    const read = await files.readText(path);
+    return read.ok ? read.value : undefined;
+  };
   // Equal bytes are recorded too: so a file of an older version is known without a copy.
   const putFile: Files['writeBytes'] = async (path, bytes) => {
     const held = await files.readBytes(path);
@@ -49,8 +53,12 @@ export const withNoteGate = (files: Files, words: WordGuard): Files => {
     },
     move: async (from, to) => {
       const moved = await files.move(from, to);
-      if (moved.ok) await words.moved(from, to);
+      if (moved.ok) await words.moved(from, to, words.guards(from) ? await textAt(to) : undefined);
       return moved;
+    },
+    wentAside: async (from, to) => {
+      const held = await textAt(to);
+      if (held !== undefined) await words.wentAside(from, to, held);
     },
   };
 };

@@ -11,7 +11,7 @@ export type WriteDown = (missed: ReadonlyArray<NotPutAside>) => Promise<void>;
 
 // Absent `writeDown`, a file that would not move is only logged by its source.
 export type PutAsideDeps = {
-  readonly files: Pick<Files, 'exists' | 'move' | 'listDirectoryNames'>;
+  readonly files: Pick<Files, 'exists' | 'move' | 'listDirectoryNames' | 'wentAside'>;
   readonly clock: Clock;
   readonly kbRoot: string;
   readonly writeDown?: WriteDown;
@@ -98,6 +98,7 @@ export const setAside = async (deps: PutAsideDeps, outputs: ReadonlyArray<string
     const to = `${folder}/${relativeOf(deps.kbRoot, output)}`;
     const done = await deps.files.move(output, to);
     const landed = done.ok ? to : await movedBefore(deps, output);
+    if (!done.ok && landed !== undefined) await deps.files.wentAside?.(output, landed);
     if (landed !== undefined) moved.push({ from: output, to: landed });
     else if (!done.ok) failed.push({ path: output, error: done.error });
   }

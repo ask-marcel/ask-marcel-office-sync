@@ -12,6 +12,8 @@ export type Files = {
   readonly peekText?: (path: string) => Promise<Result<string, FilesError>>;
   // Says before a write of `to` that its text holds parts of these notes.
   readonly carry?: (to: string, from: ReadonlyArray<string>) => void;
+  // Says that the note of `from` is at `to` under the archive, where a run that was killed moved it.
+  readonly wentAside?: (from: string, to: string) => Promise<void>;
   readonly readBytes: (path: string) => Promise<Result<Uint8Array, FilesError>>;
   readonly listDirectoryNames: (path: string) => Promise<Result<ReadonlyArray<string>, FilesError>>;
   readonly writeText: (path: string, content: string) => Promise<Result<void, FilesError>>;
