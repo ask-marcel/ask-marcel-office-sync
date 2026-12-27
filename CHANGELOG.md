@@ -24,6 +24,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The addresses of the people in your chats.** `Chats/_meta/people.jsonl` has one line for each chat in the copy that Teams lists,
   with the name and the address of each person. The notes stay as they are, and no extra call to Microsoft is made. The chats of an
   older copy come with the first `update`. One that Teams does not list any more has no line then.
+- **The addresses of the people in your meetings.** `Calendar/_meta/people.jsonl` has one line for each meeting with a note, with the
+  name and the address of each person. The notes stay as they are, and no extra call to Microsoft is made. A meeting of an older
+  copy comes when its note is written again.
 
 ### Repaired
 
