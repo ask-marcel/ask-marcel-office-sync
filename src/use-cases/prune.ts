@@ -8,6 +8,7 @@ import { createOwnerOf } from './folder-owner.ts';
 import type { PruneDisk } from './ports/prune-disk.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
+import { pruneLeftovers } from './prune-leftovers.ts';
 import { mailboxPrunes } from './prune-mailbox.ts';
 import { calendarPrunes } from './prune-calendar.ts';
 import { planPrunes, todoPrunes } from './prune-tasks.ts';
@@ -91,6 +92,6 @@ export const createPrune = (given: PruneDeps): Prune => {
         done.push(pruned.value);
       }
     }
-    return ok(done);
+    return ok([...done, ...(await pruneLeftovers(deps, input.dryRun))]);
   };
 };
