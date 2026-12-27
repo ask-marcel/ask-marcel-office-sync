@@ -1,4 +1,5 @@
 import { isChangedHead, partsOfCard } from './card-head.ts';
+import { isCutAnew } from './cut-cells.ts';
 import { withoutFrontMatter } from './front-matter.ts';
 import { explained } from './person-lines.ts';
 import { withPlanDays } from './plan-days.ts';
@@ -69,6 +70,7 @@ const NOBODY: ReadonlyMap<string, string> = new Map();
 export const rewritten = (old: string, next: string, reasons: ReadonlyArray<string> = [], people: ReadonlyMap<string, string> = NOBODY): Rewritten => {
   const held = withPlanDays(withPlanPeople(old, people), next);
   const isOther = hasOtherStamp(held, next);
-  const { isWhole, end } = explained(bodyOf(held), bodyOf(next), reasons);
+  const [was, now] = [bodyOf(held), bodyOf(next)];
+  const { isWhole, end } = isCutAnew(was, now) ? { isWhole: true, end: '' } : explained(was, now, reasons);
   return { text: isOther || end === '' ? next : `${next.trimEnd()}\n\n${end}\n`, keepsOld: isOther || !isWhole || hasOtherHead(held, next, reasons) };
 };
