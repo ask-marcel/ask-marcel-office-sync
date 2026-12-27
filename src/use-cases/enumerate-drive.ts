@@ -7,6 +7,8 @@ export type DriveSweep = {
   readonly items: ReadonlyArray<DriveItem>;
   readonly deltaLink?: string;
   readonly skipped: number;
+  // A page came twice, so this is a part of the library.
+  readonly cutShort?: boolean;
 };
 
 const fromRoot = async (reader: DriveReader, driveId: string): Promise<Result<DriveDeltaPage, DriveReaderError>> => {
@@ -33,5 +35,5 @@ export const sweepDrive = async (reader: DriveReader, driveId: string, cursor: s
     skipped += next.value.skipped;
     page = next.value;
   }
-  return ok({ items, deltaLink: page.deltaLink, skipped });
+  return ok({ items, deltaLink: page.deltaLink, skipped, ...(page.nextLink === undefined ? {} : { cutShort: true }) });
 };

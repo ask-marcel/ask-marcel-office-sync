@@ -1,3 +1,4 @@
+import { cutShortNotes } from '../domain/page-twice.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { folderRoles } from '../domain/folder-role.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
@@ -197,7 +198,7 @@ const save = async (deps: SavesState, path: string, state: MailboxState, dryRun:
   return written.ok ? ok(undefined) : { ok: false, error: { step: 'saveMailState', cause: written.error.kind, message: written.error.message } };
 };
 
-type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage> };
+type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage>; readonly cutShort?: boolean };
 
 // The two counters that run before anything is written: a first run reads the whole mailbox a page at
 // a time and then reads one header for every conversation in it, minutes against a blank screen.
@@ -227,7 +228,7 @@ const firstPage = async (deps: SyncMailboxDeps, folder: MailFolder, cursor: stri
 
 // What reading a folder to the end of its delta brought back. `filtered` counts what a cursor taken
 // under a day has returned, and is absent for a cursor that reaches everything.
-type FolderRead = { readonly messages: ReadonlyArray<MailMessage>; readonly deltaLink?: string; readonly filtered?: number };
+type FolderRead = { readonly messages: ReadonlyArray<MailMessage>; readonly deltaLink?: string; readonly filtered?: number; readonly cutShort: boolean };
 
 const pagedOut = async (deps: SyncMailboxDeps, folder: MailFolder, first: MailDeltaPage): Promise<Result<FolderRead, MailReaderError>> => {
   const messages: MailMessage[] = [...first.messages];
@@ -241,7 +242,7 @@ const pagedOut = async (deps: SyncMailboxDeps, folder: MailFolder, first: MailDe
     deps.progress.detail(folder.name, messagesRead(messages.length));
     page = next.value;
   }
-  return ok({ messages, deltaLink: page.deltaLink });
+  return ok({ messages, deltaLink: page.deltaLink, cutShort: page.nextLink !== undefined });
 };
 
 // What the cursor had returned before this read: nothing yet for a sweep from a day, the count kept
@@ -261,7 +262,7 @@ const readWhole = async (deps: SyncMailboxDeps, folder: MailFolder, removed: Rea
   const first = await deps.reader.folderDelta(folder.id);
   if (!first.ok) return first;
   const whole = await pagedOut(deps, folder, first.value);
-  return whole.ok ? ok({ messages: [...removed, ...whole.value.messages], deltaLink: whole.value.deltaLink }) : whole;
+  return whole.ok ? ok({ ...whole.value, messages: [...removed, ...whole.value.messages] }) : whole;
 };
 
 const readFolder = async (
@@ -286,7 +287,7 @@ const readFolder = async (
 const sweepFolder = async (deps: SyncMailboxDeps, state: MailboxState, folder: MailFolder, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {
   const read = await readFolder(deps, folder, state.folders[folder.id], since);
   if (!read.ok) return read;
-  return ok({ state: withFolderCursor(state, folder.id, folder.name, read.value.deltaLink, read.value.filtered), messages: read.value.messages });
+  return ok({ state: withFolderCursor(state, folder.id, folder.name, read.value.deltaLink, read.value.filtered), messages: read.value.messages, cutShort: read.value.cutShort });
 };
 
 // `messageIds` is oldest first. `subject` is the oldest message's, which is what the thread's document is
@@ -555,7 +556,13 @@ const passedOver = (state: MailboxState, folder: MailFolder): MailboxState => {
 
 type Sweeping = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly answered: boolean; readonly first?: MailReaderError };
 
-const answeredBy = (carried: Sweeping, { state, messages }: Swept): Sweeping => ({ ...carried, state, messages: [...carried.messages, ...messages], answered: true });
+const answeredBy = (carried: Sweeping, folder: MailFolder, { state, messages, cutShort }: Swept): Sweeping => ({
+  ...carried,
+  state,
+  messages: [...carried.messages, ...messages],
+  refused: [...carried.refused, ...cutShortNotes(`folder ${folder.name}`, cutShort)],
+  answered: true,
+});
 
 // A folder that no list of this run named, and that is gone, was deleted since: that is no failure.
 const refusedBy = (deps: SyncMailboxDeps, carried: Sweeping, folder: MailFolder, error: MailReaderError, unlisted: boolean): Sweeping => {
@@ -590,7 +597,7 @@ const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: Fo
     deps.progress.step(folder.name);
     if (over !== undefined) passed.push(folder.id);
     streak.heard(swept.ok ? undefined : swept.error);
-    current = swept.ok ? answeredBy(current, swept.value) : refusedBy(deps, current, folder, swept.error, tree.unlisted.has(folder.id));
+    current = swept.ok ? answeredBy(current, folder, swept.value) : refusedBy(deps, current, folder, swept.error, tree.unlisted.has(folder.id));
   }
   return ok(sweptBy(current, stillWaiting(before, tree.swept, passed, tree.refused.length > 0)));
 };
