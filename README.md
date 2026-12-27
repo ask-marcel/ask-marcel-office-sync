@@ -2439,7 +2439,7 @@ yesterday (see Prune old notes).
 Microsoft gives a long list in pages. When it gives the same page two times, the rest of the list is not known. Nothing
 is taken as deleted for that, the source says so in its report at each run, and the run ends with exit code 3. A mail
 folder, a library, the calendar and a channel still bring what they gave, and the next run asks for the rest again.
-Any other list (chats, tasks, plans, lists of a site, conversations of a group) is refused as a whole, because
+The other lists (tasks, plans, lists of a site, conversations of a group) are refused as a whole, because
 there a thing that is not in the list is a thing that is gone: its notes stay as they are until Microsoft gives
 the full list.
 

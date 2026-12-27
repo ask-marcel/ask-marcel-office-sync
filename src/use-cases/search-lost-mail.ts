@@ -74,7 +74,7 @@ type Asking = {
   readonly keep: (search: LostMailSearch) => Promise<Result<void, StepError>>;
 };
 
-type FolderSearch = { readonly search: LostMailSearch; readonly refused?: MailReaderError };
+type FolderSearch = { readonly search: LostMailSearch; readonly refused?: MailReaderError; readonly fromStart?: boolean };
 
 const others = (search: LostMailSearch, id: string): ReadonlyArray<SearchedFolder> => search.at.filter((folder) => folder.id !== id);
 
@@ -119,7 +119,11 @@ const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMail
     pages += 1;
     // What it found so far is good. The rest of the folder is not known, so the next run reads the folder from its start.
     if (read.twice === true)
-      return ok({ search: { ...from, at: [...rest, fromTheStart(folder.id, asking.since)], found: read.found }, refused: { kind: 'permanent', message: PAGE_TWICE } });
+      return ok({
+        search: { ...from, at: [...rest, fromTheStart(folder.id, asking.since)], found: read.found },
+        refused: { kind: 'permanent', message: PAGE_TWICE },
+        fromStart: true,
+      });
     deps.progress.detail(folder.name, `${String(pages)} pages read`);
   }
   return ok({ search: { ...from, done: [...from.done, folder.id], at: rest, found: read.found } });
@@ -148,7 +152,7 @@ const searchFolders = async (deps: SearchDeps, owed: ReadonlyArray<MailFolder>, 
     search = read.value.search;
     const error = read.value.refused;
     if (error === undefined) continue;
-    refused.push(searchStopped(folder.name, error.message));
+    refused.push(searchStopped(folder.name, error.message, read.value.fromStart));
     if (error.kind !== 'permanent') return ok({ search, refused, cut: true });
   }
   return ok({ search, refused, cut: false });
