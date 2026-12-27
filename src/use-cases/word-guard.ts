@@ -109,6 +109,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     if (whose === 'own' || last === contentCode(held)) return ok(undefined);
     const made = await copyOf(path, held);
     if (!made.ok) return made;
+    if (made.value.isNew) await texts.copied(path, made.value.copy);
     if (made.value.isNew || !(await texts.isTold(path, held))) (whose === 'changed' || last !== undefined ? changed : unknown).push(made.value.copy);
     return ok(undefined);
   };

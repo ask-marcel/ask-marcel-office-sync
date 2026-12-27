@@ -1,5 +1,5 @@
 import { NOTE_TEXTS_FILE, contentCode, parseNoteTexts, parseToldTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
-import type { Content } from '../domain/note-texts.ts';
+import type { Content, NotePlace } from '../domain/note-texts.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 
@@ -17,6 +17,9 @@ export type NoteTexts = {
   // The text goes with the note. One that goes to the archive can come back when the write after it is refused.
   readonly moved: (from: string, to: string) => Promise<void>;
   readonly removed: (path: string) => Promise<void>;
+  // `copy` holds the note as it is now, under the archive. Its record says the last text of this tool, so a copy with another one
+  // holds the words of a person.
+  readonly copied: (path: string, copy: string) => Promise<void>;
   // Whether a run that ended named the copy of this text already.
   readonly isTold: (path: string, held: Content) => Promise<boolean>;
   // The disk did not let this text go, and this run has named its copy. It counts from `settleTold` on: a run that does not
@@ -30,6 +33,8 @@ export type NoteTexts = {
 export type NoteTextsDeps = {
   readonly files: Pick<Files, 'readText' | 'writeText'>;
   readonly kbRoot: string;
+  // Whether the record in the folder of the knowledge base names the copies under the archive too, by their path from there.
+  readonly withArchive?: boolean;
   readonly logger: Pick<Logger, 'warn'>;
   readonly now: () => number;
 };
@@ -48,7 +53,13 @@ type Held = {
 
 const ARCHIVE = '_archive';
 
-export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): NoteTexts => {
+// No record lies in the archive itself: the one of the knowledge base names its copies.
+const placeIn = (path: string): NotePlace => {
+  const place = placeOfNote(path);
+  return place.folder === ARCHIVE ? { folder: '', note: `${ARCHIVE}/${place.note}` } : place;
+};
+
+export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, now }: NoteTextsDeps): NoteTexts => {
   const records = new Map<string, Promise<Held>>();
   const telling = new Map<string, string>();
   const read = async (folder: string): Promise<Held> => {
@@ -67,7 +78,7 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     };
   };
   const at = async (path: string): Promise<{ readonly record: Held; readonly note: string }> => {
-    const { folder, note } = placeOfNote(path.slice(kbRoot.length + 1));
+    const { folder, note } = placeIn(path.slice(kbRoot.length + 1));
     const record = records.get(folder) ?? read(folder);
     records.set(folder, record);
     return { record: await record, note };
@@ -101,7 +112,8 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     }
     if (now() - record.savedAt >= REST_MS) await saveOne(record);
   };
-  const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/${ARCHIVE}/`);
+  const isAside = (path: string): boolean => path.startsWith(`${kbRoot}/${ARCHIVE}/`);
+  const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && (withArchive || !isAside(path));
   const removed = async (path: string): Promise<void> => {
     if (!isKept(path)) return;
     const { record, note } = await at(path);
@@ -125,12 +137,18 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
       after.record.gone.delete(after.note);
     },
     removed,
+    copied: async (path, copy) => {
+      if (!isKept(copy)) return;
+      const { record, note } = await at(path);
+      const last = record.texts.get(note);
+      if (last !== undefined) await put(copy, last);
+    },
     isTold: async (path, held) => {
       const { record, note } = await at(path);
       return record.told.get(note) === contentCode(held);
     },
     tell: (path, held) => {
-      if (isKept(path)) telling.set(path, contentCode(held));
+      if (isKept(path) && !isAside(path)) telling.set(path, contentCode(held));
     },
     settleTold: async () => {
       for (const [path, code] of telling) {
