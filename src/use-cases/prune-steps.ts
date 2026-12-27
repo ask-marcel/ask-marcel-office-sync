@@ -48,7 +48,7 @@ const sizeOfAll = async (disk: PruneDisk, paths: ReadonlyArray<string>): Promise
 
 // Each file goes, then each folder that its delete left empty, up to the folder of the source. A file
 // that will not delete is written down, and the next run tries again.
-const deleteAll = async (deps: PruneStepsDeps, root: string, paths: ReadonlyArray<string>): Promise<number> => {
+export const deleteAll = async (deps: PruneStepsDeps, root: string, paths: ReadonlyArray<string>): Promise<number> => {
   const done = await Promise.all(paths.map(async (path) => ({ path, removed: await deps.disk.remove(path) })));
   const stuck = done.flatMap((one) => (one.removed.ok ? [] : [{ path: one.path, error: one.removed.error }]));
   for (const folder of new Set(paths.map((path) => dirname(path)))) await deps.disk.removeEmpty(folder, root);

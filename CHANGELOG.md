@@ -14,6 +14,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 None.
 
+### Repaired
+
+- A prune deletes the leftover files of stopped runs too (a name that ends in `.~` and six characters), when their last write was
+  before yesterday. They can hold the text of a mail, and until now they stayed after the prune of its note. The output
+  counts them on the line `leftover files`.
+
 ## 0.4.0 (2026-12-27)
 
 Version 0.3.0 could leave something out of your copy and say nothing. This version names what it did not get, asks for
