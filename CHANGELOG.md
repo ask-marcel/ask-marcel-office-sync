@@ -27,8 +27,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 ### Repaired
 
 - A word that somebody writes behind `team_id:` in a post of a Teams channel does not make `update` fail any more. The channel stays
-  with the team that has it in Microsoft 365, and no team that Microsoft does not know is chosen. While such a word is
-  in a note, each run asks Microsoft one time for the channels of that team.
+  with the team that has it in Microsoft 365, and one other post with the right id is enough too. It can still happen when the team
+  is deleted, or gives no access any more, and the word is in each post of the channel.
 
 ## 0.4.0 (2026-12-27)
 
