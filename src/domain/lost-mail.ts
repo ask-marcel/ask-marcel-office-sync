@@ -110,7 +110,7 @@ export const searchRemark = (came: SearchCame, whole: boolean): string => {
 };
 
 // Why the search did not end in this run, as the report names it.
-export const searchStopped = (folder: string, reason: string): ReportEntry => ({
+export const searchStopped = (folder: string, reason: string, fromStart = false): ReportEntry => ({
   path: `the search for mail that is missing, folder ${folder}`,
-  reason: `it stopped, and the next run goes on from there: ${reason}`,
+  reason: `it stopped, and the next run ${fromStart ? 'reads the folder from its start' : 'goes on from there'}: ${reason}`,
 });

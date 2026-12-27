@@ -132,7 +132,7 @@ describe('the search for lost mail', () => {
     expect(asked).toEqual(['inbox', 'p2', 'other']);
     expect(done.ok && Object.keys(done.value.state.unresolved ?? {}).toSorted(compareText)).toEqual(['a', 'b'].map((id) => foundMail(id).conversationId));
     expect(done.ok && done.value.refused).toEqual([
-      { path: 'the search for mail that is missing, folder Folder inbox', reason: `it stopped, and the next run goes on from there: ${PAGE_TWICE}` },
+      { path: 'the search for mail that is missing, folder Folder inbox', reason: `it stopped, and the next run reads the folder from its start: ${PAGE_TWICE}` },
     ]);
     expect(next?.asked).toEqual(['inbox']);
     expect(next?.done.ok === true && next.done.value.state.lostMailSearched).toBe(true);
