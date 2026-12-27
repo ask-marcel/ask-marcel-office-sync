@@ -59,6 +59,7 @@ describe('two zips with tables, of which one is cut at the wrong places', () => 
     };
     const done = await mendCells({ files: createFilesFake({ texts }), logger: createLoggerFake(), reader }, Object.keys(texts));
 
+    expect(await mendCells({ files: createFilesFake(), logger: createLoggerFake(), reader }, Object.keys(texts))).toMatchObject({ isFound: false, left: [] });
     expect([read, done.left, done.refused, done.isFound]).toEqual([[ZIP], [WRONG], [], true]);
   });
 });
