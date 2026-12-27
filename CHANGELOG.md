@@ -10,6 +10,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+### Changes for callers
+
+None.
+
+## 0.5.0 (2026-12-27)
+
 This version repairs places where 0.4.0 took a part for the whole, failed for days, or said something that was not true. And it
 keeps the addresses of the people in your chats and meetings, since two people can have one name.
 
@@ -21,6 +27,7 @@ keeps the addresses of the people in your chats and meetings, since two people c
   new or changes.
 - What went to `_archive/` before because of a list that was not whole stays there. When a day of a chat, a task, a card of a plan,
   a list of a site or a conversation of a group is missing at its place, look for it in `_archive/`.
+- When more than one computer uses the folder, update each of them.
 - When you have two folders of one source, because it got another name at Microsoft, both stay. The README says which one to delete.
 - **From 0.3.0:** first read `How to update from 0.3.0` and `Known limits` under 0.4.0. They are true for this version too.
 
