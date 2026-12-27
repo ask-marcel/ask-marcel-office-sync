@@ -16,6 +16,8 @@ export type TeamReaderSeed = {
   readonly markdown?: Readonly<Record<string, string>>;
   readonly failTeams?: TeamReaderError;
   readonly failChannels?: TeamReaderError;
+  // The same for one team alone, by its id.
+  readonly failChannelsOf?: Readonly<Record<string, TeamReaderError>>;
   readonly failDelta?: TeamReaderError;
   // Only the posts named here fail to render, so one can fail while the rest land beside it.
   readonly failPosts?: ReadonlyArray<string>;
@@ -51,7 +53,8 @@ export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake 
     },
     listChannels: async (teamId) => {
       calls.push(`listChannels:${teamId}`);
-      return seed.failChannels === undefined ? ok(seed.channels?.[teamId] ?? []) : err(seed.failChannels);
+      const refused = seed.failChannelsOf?.[teamId] ?? seed.failChannels;
+      return refused === undefined ? ok(seed.channels?.[teamId] ?? []) : err(refused);
     },
     postsDelta: async (teamId, channelId, cursor, since) => {
       calls.push(`postsDelta:${channelId}:${cursor ?? 'fresh'}`);

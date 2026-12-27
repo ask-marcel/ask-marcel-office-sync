@@ -24,6 +24,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
   before yesterday. They can hold the text of a mail, and until now they stayed after the prune of its note. The output
   counts them on the line `leftover files`.
 
+### Repaired
+
+- A word that somebody writes behind `team_id:` in a post of a Teams channel does not make `update` fail any more. The channel stays
+  with the team that has it in Microsoft 365, and no team that Microsoft does not know is chosen. While such a word is
+  in a note, each run asks Microsoft one time for the channels of that team.
+
 ## 0.4.0 (2026-12-27)
 
 Version 0.3.0 could leave something out of your copy and say nothing. This version names what it did not get, asks for
