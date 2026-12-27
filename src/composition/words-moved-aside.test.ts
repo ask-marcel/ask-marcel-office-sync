@@ -59,6 +59,20 @@ describe('a note that goes to the archive before the new one is written', () => 
     expect(shown).toContain('since no record says whether somebody had written there');
   });
 
+  it('is not told as one that made room when its item is gone at the source, no record knows its text and nothing took its place', async () => {
+    const files = await everyKind();
+    // Only this note has no record. The page that lists the tasks has one, since it is written again.
+    for (const [path, text] of files.written)
+      if (path.startsWith('kb/To Do/') && path.endsWith(RECORD))
+        files.written.set(path, JSON.stringify(JSON.parse(text, (key, value: unknown) => (key.endsWith('Other.md') ? undefined : value))));
+    const path = todoNote(files);
+    const { shown } = await updateSaying(files, { noTasks: true }, '2026-09-11T10:00:00Z');
+
+    expect(files.written.has(path)).toBe(false);
+    expect(files.written.has(path.replace('kb/', 'kb/_archive/2026-09-11/'))).toBe(true);
+    expect(shown).not.toContain('took its place');
+  });
+
   it('is not named while it comes back, since the disk refuses the new one, and is named one time when the new one is there', async () => {
     const files = await everyKind();
     const path = todoNote(files);
