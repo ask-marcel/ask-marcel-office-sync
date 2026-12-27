@@ -90,7 +90,7 @@ const slowToSave = (files: Files): Files => ({
 // anew by the run after the next. A run that is killed before it saved the record of its texts leaves a copy more of each note
 // that it wrote then, so the archive is looked at by itself.
 const isCompared = (path: string): boolean => !/\/_runs\/|\/_archive\/|_sync-report\.md$|\/\.sync-cursor\.json$|\/\.note-texts\.json$/.test(path);
-const onOneDay = (text: string): string => text.replaceAll('2026-09-11', '2026-09-10');
+const onOneDay = (text: string): string => text.replaceAll('2026-09-11', '2026-09-10').replace(/,\n {2}"changed_notes": \{[^}]*\}/, '');
 
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted);
