@@ -145,4 +145,14 @@ describe('pruning the chats', () => {
 
     expect(files.written.get(people)).toBe(lineWith(['2026-12-01']));
   });
+
+  it('a file of the people that does not write gives a warning', async () => {
+    const people = 'kb/Chats/_meta/people.jsonl';
+    const line = JSON.stringify({ chat_id: CHAT_ID, kind: 'group', folder: 'Budget review', last_message: '', days: ['2026-09-01', '2026-12-01'], members: [] });
+    const { logger } = await prune(createFilesFake({ texts: { ...TEXTS, [people]: `${line}\n` }, failWritesMatching: 'people.jsonl' }));
+    const quiet = await prune(storeOf());
+
+    expect(logger.calls).toContainEqual({ level: 'warn', event: 'people.failed', meta: { cause: 'write-failed' } });
+    expect(quiet.logger.calls.filter(({ event }) => event === 'people.failed')).toStrictEqual([]);
+  });
 });

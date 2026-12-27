@@ -20,13 +20,14 @@ const PLANS = chat('19:a@thread.v2', 'Plans');
 
 const run = async (
   files: FilesFake,
-  people: ReadonlyArray<readonly [Chat, ReadonlyArray<ChatPerson>]>,
-  only?: string
+  people: ReadonlyArray<readonly [Chat, ReadonlyArray<ChatPerson> | undefined]>,
+  only?: string,
+  logger = createLoggerFake()
 ): Promise<Awaited<ReturnType<ReturnType<typeof createSyncChats>>>> => {
   const sent = ['2026-09-10T09:00:00Z', '2026-09-11T09:00:00Z'];
   const messages = sent.map((at, id) => ({ id: `m${id}`, author: 'Jane Doe', sent: at, text: 'Hello', files: [], pictures: 0, webUrl: '' }));
   const fake = createChatReaderFake({ chats: people.map(([one]) => one), messages: Object.fromEntries(people.map(([one]) => [one.id, messages])) });
-  const shared = { files, clock: createClockFake('2026-09-12T10:00:00Z'), logger: createLoggerFake(), progress: createProgressFake() };
+  const shared = { files, clock: createClockFake('2026-09-12T10:00:00Z'), logger, progress: createProgressFake() };
   const drive = createDriveReaderFake();
   return createSyncChats({
     ...shared,
@@ -37,7 +38,7 @@ const run = async (
     reader: {
       ...fake,
       listChats: async (_cutShort, told) => {
-        for (const [one, others] of people) told?.(one.id, others);
+        for (const [one, others] of people) if (others !== undefined) told?.(one.id, others);
         return fake.listChats();
       },
     },
@@ -102,10 +103,25 @@ describe('who is in the chats of the copy', () => {
     expect(linesOf(files)).toEqual([budgetLine]);
   });
 
+  it('has no line of a chat whose people Teams did not tell, and keeps those it told before', async () => {
+    const files = createFilesFake();
+    await run(files, [
+      [BUDGET, undefined],
+      [PLANS, [LI]],
+    ]);
+    expect(linesOf(files)).toHaveLength(1);
+    await run(files, [[BUDGET, [JANE, LI]]]);
+    await run(files, [[BUDGET, undefined]]);
+
+    expect(linesOf(files)).toContainEqual(budgetLine);
+  });
+
   it('is named as failed when it cannot be written', async () => {
-    const done = await run(createFilesFake({ failWritesMatching: 'people.jsonl' }), [[BUDGET, [JANE]]]);
+    const logger = createLoggerFake();
+    const done = await run(createFilesFake({ failWritesMatching: 'people.jsonl' }), [[BUDGET, [JANE]]], undefined, logger);
 
     expect(done.ok && done.value.notes.failed.map(({ path }) => path)).toEqual(['_meta/people.jsonl']);
     expect(done.ok && done.value.summary.failed).toBe(1);
+    expect(logger.calls).toContainEqual({ level: 'warn', event: 'people.failed', meta: { cause: 'write-failed' } });
   });
 });
