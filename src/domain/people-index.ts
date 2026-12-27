@@ -35,7 +35,7 @@ export const meetingLine = (event: CalendarEvent): MeetingLine => ({
   cancelled: event.cancelled,
   response: event.response,
   organizer: event.organizer === undefined ? null : personOf(event.organizer),
-  attendees: event.attendees.map(personOf),
+  attendees: event.attendees.filter(({ isRoom }) => isRoom !== true).map(personOf),
 });
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
