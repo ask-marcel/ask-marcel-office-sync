@@ -77,9 +77,11 @@ import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordAll, recordRows } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
-import { countRepairedCards, notesToRepair } from './find-cut-cards.ts';
+import { countRepairedCards, isCutTable, notesToRepair, stillCut } from './find-cut-cards.ts';
+import type { CutCards } from './find-cut-cards.ts';
 import { withWholeLists } from './find-cut-events.ts';
-import { mendedRemark } from '../domain/mended-notes.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import { cutCellsRemark, mendedRemark } from '../domain/mended-notes.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'calendar' as const;
@@ -846,9 +848,24 @@ const nameOwed = async (deps: SyncCalendarDeps, state: CalendarState, ids: Reado
 };
 
 // The line that says how many files that lacked a part are whole now.
-const repairedOf = async (repaired: () => Promise<number>): Promise<Pick<SourceRun, 'remark'>> => {
-  const remark = mendedRemark(await repaired(), CALENDAR_NAME);
-  return remark === undefined ? {} : { remark };
+const repairedOf = async (repaired: () => Promise<number>, cut: ReadonlyArray<string>): Promise<Pick<SourceRun, 'remark'>> => {
+  const lines = [mendedRemark(await repaired(), CALENDAR_NAME), cutCellsRemark(cut, CALENDAR_NAME)].filter((line) => line !== undefined);
+  return lines.length === 0 ? {} : { remark: lines.join('\n') };
+};
+
+// The tables of the events that still wait for their files, and that an earlier version cut at the wrong places.
+const cutTablesOf = async (deps: SyncCalendarDeps, cut: CutCards): Promise<ReadonlyArray<string>> => {
+  const tables = [...cut].flatMap(([card, text]) => (isCutTable(card, text) ? [card] : []));
+  if (tables.length === 0) return [];
+  const now = await loadState(deps);
+  if (!now.ok) return [];
+  const owed = new Set(Object.values(now.value.events).flatMap((record) => (record.owed === true ? record.outputs : [])));
+  return (
+    await stillCut(
+      deps.files,
+      tables.filter((card) => owed.has(card))
+    )
+  ).map((card) => relativeTo(deps.kbRoot, card));
 };
 
 // The events to write again are saved as owed before the first of their files is on the disk. A run that is
@@ -893,5 +910,5 @@ export const createSyncCalendar =
     deps.progress.done();
     if (!linked.ok) return linked;
     const done = await finish(deps, input, state, linked.value, delta.value);
-    return done.ok ? ok({ ...done.value, ...(await repairedOf(repaired)) }) : done;
+    return done.ok ? ok({ ...done.value, ...(await repairedOf(repaired, await cutTablesOf(deps, cut))) }) : done;
   };
