@@ -1,7 +1,9 @@
 import { linkMembers } from '../domain/archive-members.ts';
 import { carriedMailsIn, carriedPagesIn, carriedZipsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
 import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
-import { cardsOf } from '../domain/cut-files.ts';
+import { hasCutCells } from '../domain/cut-cells.ts';
+import { cardsOf, fileOf } from '../domain/cut-files.ts';
+import { isBusyKind } from '../domain/retry-policy.ts';
 import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
@@ -11,9 +13,10 @@ import { unwrapSafelinks } from '../domain/safelink.ts';
 import { hasWrongLetters } from '../domain/wrong-letters.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import { ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import { peekAt } from './peek-at.ts';
 import { carriedZipText } from './carried-text.ts';
-import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
+import type { ArchiveEntries, DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Repairs } from './repairs.ts';
@@ -35,7 +38,10 @@ export type Mended = { readonly mended: number; readonly refused: ReadonlyArray<
 
 const NOTHING: Mended = { mended: 0, refused: [] };
 
-const refusedBy = (note: string, error: FilesError): Mended => ({ mended: 0, refused: [{ note, reason: `${error.kind}: ${error.message}` }] });
+const refusedBy = (note: string, error: Pick<FilesError, 'kind' | 'message'> | DriveReaderError): Mended => ({
+  mended: 0,
+  refused: [{ note, reason: `${error.kind}: ${error.message}` }],
+});
 
 const together = (all: ReadonlyArray<Mended>): Mended => ({
   mended: all.reduce((total, one) => total + one.mended, 0),
@@ -43,6 +49,9 @@ const together = (all: ReadonlyArray<Mended>): Mended => ({
 });
 
 const lacksQuoted = (note: string): boolean => oldLosses(note).includes('quoted');
+
+// The note of one file of an archive: whether it is to be made again.
+type IsWrong = (path: string, note: string) => boolean;
 
 // The note with its new text, when that is no worse than the one it has: a text that came back empty, or as
 // short and with the same part cut, is not written.
@@ -111,9 +120,9 @@ const withCard = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: Ar
   return together(done);
 };
 
-const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise<Mended> => {
+const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive, isWrong: IsWrong): Promise<Mended> => {
   const { read, refused } = await readNotes(deps, one.notes);
-  if (!read.some(({ text }) => lacksQuoted(text))) return refused;
+  if (!read.some(({ note, text }) => isWrong(note.slice(0, -'.md'.length), text))) return refused;
   const entries = await deps.reader.localArchive(one.archive);
   if (!entries.ok) return together([refused, unread(deps, one.archive, entries.error.kind)]);
   // The note of each file, told by the path that its stamp names.
@@ -123,8 +132,8 @@ const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise
   });
   const files = new Map(held.map(({ entry, note }) => [entry.path, note]));
   const notes = held.flatMap(({ entry, note, text }) => {
-    const next = lacksQuoted(text) ? better(text, linkMembers(unwrapSafelinks(entry.text ?? ''), entry.path, files)) : undefined;
-    return next === undefined ? [] : [{ note, old: text, next }];
+    const next = isWrong(entry.path, text) ? better(text, linkMembers(unwrapSafelinks(entry.text ?? ''), entry.path, files)) : undefined;
+    return next === undefined || next === text ? [] : [{ note, old: text, next }];
   });
   return together([refused, await withCard(deps, one, entries.value, notes)]);
 };
@@ -161,7 +170,7 @@ export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<st
   const done: Mended[] = [];
   for (const mail of carriedMailsIn(files)) done.push(await mendMail(deps, mail));
   for (const zip of carriedZipsIn(files)) done.push(await mendZip(deps, zip));
-  for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive));
+  for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive, (_path, note) => lacksQuoted(note)));
   const { mended, refused } = together([...done, await sayPlainly(deps, files)]);
   return { mended, refused: [...new Map(refused.map((one) => [one.note, one])).values()] };
 };
@@ -198,4 +207,60 @@ export const mendPages = async (deps: MendCarriedDeps, pages: ReadonlyArray<Wron
   const done: Mended[] = [];
   for (const page of pages) done.push(await mendPage(deps, page));
   return together(done);
+};
+
+// `isFound`: there was such a table. `left`: the notes whose original on the disk cannot be read. They stay as they are.
+export type MendedCells = Mended & { readonly isFound: boolean; readonly left: ReadonlyArray<string> };
+
+export const NO_CELLS: MendedCells = { ...NOTHING, isFound: false, left: [] };
+
+const cutAmong = async (files: Pick<Files, 'readText'>, notes: ReadonlyArray<string>): Promise<ReadonlySet<string>> => {
+  const cut = new Set<string>();
+  for (const note of notes) {
+    const text = await peekAt(files, note);
+    if (text.ok ? hasCutCells(fileOf(note), text.value) : text.error.kind !== 'not-found') cut.add(note);
+  }
+  return cut;
+};
+
+const mendTable = async (deps: MendCarriedDeps, table: CarriedMail): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, [table.note]);
+  const old = read[0]?.text;
+  if (old === undefined || !hasCutCells(table.file, old)) return refused;
+  const text = await deps.reader.localMarkdown(table.file);
+  if (!text.ok) return unread(deps, table.file, text.error.kind);
+  const next = better(old, text.value);
+  return next === old ? NOTHING : written(deps, table.note, next);
+};
+
+type Unread = { readonly notes: ReadonlyArray<string>; readonly error: DriveReaderError };
+
+// The original of a table, or the archive with it, and what the disk said when it was not read.
+const readingWith = (deps: MendCarriedDeps, notesOf: (path: string) => ReadonlyArray<string>, failed: Unread[]): MendCarriedDeps => {
+  const told = <T>(path: string, answer: Result<T, DriveReaderError>): Result<T, DriveReaderError> => {
+    if (!answer.ok) failed.push({ notes: notesOf(path), error: answer.error });
+    return answer;
+  };
+  const { localMarkdown, localArchive } = deps.reader;
+  return { ...deps, reader: { localMarkdown: async (path) => told(path, await localMarkdown(path)), localArchive: async (path) => told(path, await localArchive(path)) } };
+};
+
+// The tables that a zip or a saved mail carried and that an earlier version cut at the wrong places, made again from the
+// disk. One whose original was not read for a reason that can pass is tried by the next run.
+export const mendCells = async (deps: MendCarriedDeps, held: ReadonlyArray<string>): Promise<MendedCells> => {
+  const cards = new Set(cardsOf(held));
+  const isTable = (note: string): boolean => note.endsWith('.csv.md') && !cards.has(note);
+  const tables = carriedPagesIn(held).filter(({ note }) => isTable(note));
+  const archives = unpackedArchivesIn(held).map((one) => ({ ...one, notes: one.notes.filter(isTable) }));
+  const found = await cutAmong(deps.files, [...new Set([...tables.map(({ note }) => note), ...archives.flatMap(({ notes }) => notes)])]);
+  if (found.size === 0) return NO_CELLS;
+  const failed: Unread[] = [];
+  const isFound = (note: string): boolean => found.has(note);
+  const reading = readingWith(deps, (path) => (archives.find(({ archive }) => archive === path)?.notes ?? [`${path}.md`]).filter(isFound), failed);
+  const done: Mended[] = [];
+  for (const table of tables.filter(({ note }) => isFound(note))) done.push(await mendTable(reading, table));
+  for (const one of archives.filter(({ notes }) => notes.some(isFound))) done.push(await mendArchive(reading, one, hasCutCells));
+  const later = failed.filter(({ error }) => isBusyKind(error.kind));
+  const refused = later.flatMap(({ notes, error }) => notes.map((note) => refusedBy(note, error)));
+  return { ...together([...done, ...refused]), isFound: true, left: failed.filter((one) => !later.includes(one)).flatMap(({ notes }) => notes) };
 };

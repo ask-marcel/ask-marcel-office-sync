@@ -1,4 +1,6 @@
 import { cardsOf, fileOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
+import { hasCutCells } from '../domain/cut-cells.ts';
+import { extensionOf } from '../domain/conversion-plan.ts';
 import type { HeldFiles } from '../domain/cut-files.ts';
 import { peekAt } from './peek-at.ts';
 import type { Files } from './ports/files.ts';
@@ -12,10 +14,25 @@ export type CutCards = ReadonlyMap<string, string | undefined>;
 // A card that the disk does not give now counts as one, since nobody can tell.
 export const findCutCards = async (files: Reading, held: ReadonlyArray<string>): Promise<CutCards> => {
   const all = new Set(held);
+  return cardsWith(files, cardsOf(held), (card, text) => lacksPart(card, text, all));
+};
+
+// The cards of tables that an earlier version cut at the wrong places.
+export const findCellCards = async (files: Reading, held: ReadonlyArray<string>): Promise<CutCards> => {
+  const tables = cardsOf(held).filter((card) => extensionOf(fileOf(card)) === 'csv');
+  return cardsWith(files, tables, (card, text) => hasCutCells(fileOf(card), text));
+};
+
+export const isCutTable = (card: string, text: string | undefined): boolean => extensionOf(fileOf(card)) === 'csv' && (text === undefined || hasCutCells(fileOf(card), text));
+
+// Of these tables, those whose note is still cut at the wrong places.
+export const stillCut = async (files: Reading, cards: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => [...(await findCellCards(files, cards)).keys()];
+
+const cardsWith = async (files: Reading, cards: ReadonlyArray<string>, isCut: (card: string, text: string) => boolean): Promise<CutCards> => {
   const cut = new Map<string, string | undefined>();
-  for (const card of cardsOf(held)) {
+  for (const card of cards) {
     const text = await peekAt(files, card);
-    if (text.ok && lacksPart(card, text.value, all)) cut.set(card, text.value);
+    if (text.ok && isCut(card, text.value)) cut.set(card, text.value);
     if (!text.ok && text.error.kind !== 'not-found') cut.set(card, undefined);
   }
   return cut;
