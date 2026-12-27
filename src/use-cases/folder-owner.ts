@@ -15,9 +15,13 @@ import type { StepError } from './ports/step-error.ts';
 // `refused`: the disk does not give the record, and why.
 export type Owner = 'recorded' | 'own' | 'free' | 'other' | 'unknown' | { readonly refused: StepError };
 
-export type OwnerOf = (folder: string, source: NamedSource) => Promise<Owner>;
+export type OwnerOf = {
+  (folder: string, source: NamedSource): Promise<Owner>;
+  // The folder in `parent` whose record names the source, whatever the folder is called. The records are read one time in a run.
+  readonly placeOf?: (parent: string, source: NamedSource) => Promise<string | undefined>;
+};
 
-export type FolderOwnerDeps = { readonly files: Pick<Files, 'readText'>; readonly tree: PruneDisk['tree']; readonly kbRoot: string };
+export type FolderOwnerDeps = { readonly files: Pick<Files, 'readText'> & Partial<Pick<Files, 'listDirectoryNames'>>; readonly tree: PruneDisk['tree']; readonly kbRoot: string };
 
 export const createOwnerOf = ({ files, tree, kbRoot }: FolderOwnerDeps): OwnerOf => {
   // `silent` is the answer when the notes do not agree, or when none of them says it.
@@ -34,7 +38,24 @@ export const createOwnerOf = ({ files, tree, kbRoot }: FolderOwnerDeps): OwnerOf
     if (said.size === 1) return said.has(true) ? 'own' : 'other';
     return listed.value.every(({ path }) => path.slice(path.lastIndexOf('/') + 1).startsWith('.')) ? 'free' : silent;
   };
-  return async (folder, source) => {
+  const recorded = new Map<string, Promise<ReadonlyMap<string, string>>>();
+  const recordedIn = async (parent: string): Promise<ReadonlyMap<string, string>> => {
+    const names = await files.listDirectoryNames?.(`${kbRoot}/${parent}`);
+    const folders = names?.ok === true ? names.value.map((name) => `${parent}/${name}`) : [];
+    const found = new Map<string, string>();
+    for (const folder of folders) {
+      const state = await files.readText(`${kbRoot}/${folder}/${STATE_FILE_NAME}`);
+      const named = state.ok ? namedIn(folder, state.value) : undefined;
+      if (named !== undefined && !found.has(named)) found.set(named, folder);
+    }
+    return found;
+  };
+  const placeOf: OwnerOf['placeOf'] = async (parent, source) => {
+    const known = recorded.get(parent) ?? recordedIn(parent);
+    recorded.set(parent, known);
+    return (await known).get(sourceKey(source));
+  };
+  const ownerOf = async (folder: string, source: NamedSource): Promise<Owner> => {
     const root = `${kbRoot}/${folder}`;
     const state = await files.readText(`${root}/${STATE_FILE_NAME}`);
     if (!state.ok) return state.error.kind === 'not-found' ? byNotes(root, source, 'free') : { refused: refusedState(state.error) };
@@ -42,6 +63,7 @@ export const createOwnerOf = ({ files, tree, kbRoot }: FolderOwnerDeps): OwnerOf
     if (named === undefined) return byNotes(root, source, 'unknown');
     return named === sourceKey(source) ? 'recorded' : 'other';
   };
+  return Object.assign(ownerOf, { placeOf });
 };
 
 // Each message is a whole sentence for the person who reads it.
@@ -73,13 +95,21 @@ const ownersOf = async (deps: PlaceDeps, ownerOf: OwnerOf, source: NamedSource, 
 // Each folder that can be the one of the source, looked at one time.
 type Seen = { readonly inPlain: ReadonlyArray<Owned>; readonly inSecond: ReadonlyArray<Owned>; readonly held: string | undefined };
 
+// A source that got another name at Microsoft stays in the folder it was filed in first. A plan has its own way: its folder follows
+// its name. The record is read once more, since the run can have written since the first look.
+const underOldName = async (ownerOf: OwnerOf, source: NamedSource, plain: string): Promise<string | undefined> => {
+  if (source.kind === 'plan') return undefined;
+  const folder = await ownerOf.placeOf?.(plain.slice(0, plain.lastIndexOf('/')), source);
+  return folder !== undefined && (await ownerOf(folder, source)) === 'recorded' ? folder : undefined;
+};
+
 const look = async (deps: PlaceDeps, ownerOf: OwnerOf, source: NamedSource, { plain, suffixed }: Folders): Promise<Seen> => {
   const heldIn = (owned: ReadonlyArray<Owned>): string | undefined => owned.find(({ owner }) => owner === 'recorded')?.folder;
   const inPlain = await ownersOf(deps, ownerOf, source, plain);
   const held = heldIn(inPlain);
   if (held !== undefined) return { inPlain, inSecond: [], held };
   const inSecond = await ownersOf(deps, ownerOf, source, suffixed);
-  return { inPlain, inSecond, held: heldIn(inSecond) };
+  return { inPlain, inSecond, held: heldIn(inSecond) ?? (await underOldName(ownerOf, source, plain)) };
 };
 
 const refusalIn = (owned: ReadonlyArray<Owned>): { readonly folder: string; readonly refused: StepError } | undefined =>

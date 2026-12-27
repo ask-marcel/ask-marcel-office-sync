@@ -798,6 +798,10 @@ and the two halves land on different shelves: its documents under `SharePoint si
 conversations under `Group inboxes/`. Reports and summaries still spell out `(group inbox)` after the
 name, where a bare name would leave a reader guessing which half they are reading.
 
+A source keeps the folder that it was filed in first, also when it gets another name at Microsoft and you choose it again. Only the
+folder of a plan follows its name. Version 0.4.0 and earlier ones made a second folder then, and kept both up to date. When you have
+two such folders, both stay. To have one, delete the one with the older name.
+
 Each document goes in the folders that it has in SharePoint. There is no day folder. Thus the path of
 a document changes only when you rename or move the document at the source, and links to it continue
 to work. The `_index.md` file of each library lists the documents, with the document that changed
