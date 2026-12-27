@@ -1,3 +1,4 @@
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
@@ -72,9 +73,10 @@ const pagesFrom = async <T>(call: MarcelCall, request: PageRequest, source: stri
   return ok({ pages, cutShort: false });
 };
 
+// What comes after a page that came twice is not known, and a list says nothing of that by itself.
 const wholeOf = <T>(read: Result<Pages<T>, DriveReaderError>): Result<ReadonlyArray<T>, DriveReaderError> => {
   if (!read.ok) return read;
-  return ok(read.value.pages);
+  return read.value.cutShort ? err({ kind: 'permanent', message: PAGE_TWICE }) : ok(read.value.pages);
 };
 
 const itemsRead: PageRead<ReadonlyArray<unknown>> = async (page) => ok(itemsOf(page));
@@ -145,7 +147,7 @@ export const everyPageOfChanges = async <T>(call: MarcelCall, request: PageReque
   });
 };
 
-// Every page of a list, first to last, as `read` makes each one. One page refused is the
+// Every page of a list, first to last, as `read` makes each one. One page refused, or one that came twice, is the
 // whole read refused, never the pages before it: half a list reads as a list whose other half is gone.
 export const everyPage = async <T>(call: MarcelCall, request: PageRequest, read: (page: unknown) => T): Promise<Result<ReadonlyArray<T>, DriveReaderError>> =>
   wholeOf(await everyPageOfChanges(call, request, read));

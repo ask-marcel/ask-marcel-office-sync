@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape } from './drive-reader-marcel.ts';
@@ -97,7 +98,7 @@ describe('reading Planner through the ask-marcel library', () => {
 
     const looping = ok({ value: [{ id: 't-1' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
     const loop = readerFor({ 'list-plan-tasks': [looping], 'next-page': [looping] });
-    expect((await loop.reader.tasks('plan-1')).ok).toBe(true);
+    expect(await loop.reader.tasks('plan-1')).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(loop.recorded.filter((entry) => entry.name === 'next-page')).toHaveLength(1);
 
     const failing = readerFor({

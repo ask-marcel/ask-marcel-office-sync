@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape } from './drive-reader-marcel.ts';
@@ -64,7 +65,7 @@ describe('reading a site`s lists through the ask-marcel library', () => {
   it('a cursor pointing at itself ends the paging, and a page that fails fails the read', async () => {
     const looping = ok({ value: [{ id: '1', fields: {} }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/loop' });
     const loop = readerFor({ 'list-sharepoint-site-list-items': [looping], 'next-page': [looping] });
-    expect((await loop.reader.rows('s', 'a')).ok).toBe(true);
+    expect(await loop.reader.rows('s', 'a')).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(loop.recorded.filter((entry) => entry.name === 'next-page')).toHaveLength(1);
 
     const failing = readerFor({

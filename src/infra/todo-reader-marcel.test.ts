@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape } from './drive-reader-marcel.ts';
@@ -94,7 +95,7 @@ describe('reading Microsoft To Do through the ask-marcel library', () => {
 
     const tasks = await reader.tasks('list-1');
 
-    expect(tasks.ok && tasks.value).toHaveLength(2);
+    expect(tasks).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(recorded.filter((entry) => entry.name === 'next-page')).toHaveLength(1);
   });
 
@@ -133,7 +134,7 @@ describe('more To Do lists than one page holds', () => {
     const looping = readerFor({ 'list-todo-task-lists': [ok(page('Tasks', link))], 'next-page': [ok(page('Trip', link))] });
 
     expect((await broken.reader.taskLists()).ok).toBe(false);
-    expect(await looping.reader.taskLists()).toMatchObject({ value: [{ id: 'Tasks' }, { id: 'Trip' }] });
+    expect(await looping.reader.taskLists()).toEqual({ ok: false, error: { kind: 'permanent', message: PAGE_TWICE } });
     expect(looping.recorded).toHaveLength(2);
   });
 });

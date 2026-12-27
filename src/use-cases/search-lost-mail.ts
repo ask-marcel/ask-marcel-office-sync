@@ -8,6 +8,7 @@ import type { ReportEntry } from '../domain/report.ts';
 import { prunedAway } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { joinedUnresolved } from '../domain/unresolved-mail.ts';
+import { PAGE_TWICE } from '../domain/page-twice.ts';
 import { ok } from '../domain/result.ts';
 import { isBefore } from '../domain/sync-window.ts';
 import { FILTERED_CEILING } from './filtered-ceiling.ts';
@@ -59,7 +60,7 @@ const pageOf = async (deps: SearchDeps, at: SearchedFolder, since: string | unde
 const after = (at: SearchedFolder, page: MailDeltaPage, seen: Set<string>): SearchedFolder | undefined => {
   const read = at.read === undefined ? undefined : at.read + page.messages.length;
   if (read !== undefined && read >= FILTERED_CEILING) return { id: at.id };
-  if (page.nextLink === undefined || seen.has(page.nextLink)) return undefined;
+  if (page.nextLink === undefined) return undefined;
   seen.add(page.nextLink);
   return { id: at.id, next: page.nextLink, ...(read === undefined ? {} : { read }) };
 };
@@ -77,17 +78,29 @@ type FolderSearch = { readonly search: LostMailSearch; readonly refused?: MailRe
 
 const others = (search: LostMailSearch, id: string): ReadonlyArray<SearchedFolder> => search.at.filter((folder) => folder.id !== id);
 
-// Where the read of one folder stands: `at` is absent at its end.
-type FolderRead = { readonly at?: SearchedFolder; readonly found: ReadonlyArray<FoundMail>; readonly seen: Set<string>; readonly restarted: boolean };
+// Where the read of one folder stands: `at` is absent at its end, and `twice` says that the page after this one was read already.
+type FolderRead = { readonly at?: SearchedFolder; readonly found: ReadonlyArray<FoundMail>; readonly seen: Set<string>; readonly restarted: boolean; readonly twice?: boolean };
+
+const withRead = (read: FolderRead, at: SearchedFolder, page: MailDeltaPage, asking: Asking): FolderRead => {
+  // Asked before `after`, which adds the link to the ones that were seen.
+  const twice = page.nextLink !== undefined && read.seen.has(page.nextLink);
+  return { ...read, at: after(at, page, read.seen), found: withPage(read.found, page.messages, asking.isLost), twice };
+};
+
+// Whether a refused page is read again from the start of its folder: a link that Outlook no longer takes, one time in a run.
+const startsAgain = (read: FolderRead, at: SearchedFolder, error: MailReaderError): boolean => !read.restarted && at.next !== undefined && expiredCursor(error);
 
 // One page further. When Outlook no longer takes the link of a page, the folder is read again from its
 // start, one time in a run. The links seen before say nothing of this second read: it can give the same ones.
 const pageFurther = async (deps: SearchDeps, at: SearchedFolder, read: FolderRead, asking: Asking): Promise<Result<FolderRead, MailReaderError>> => {
   const page = await pageOf(deps, at, asking.since);
-  if (page.ok) return ok({ ...read, at: after(at, page.value, read.seen), found: withPage(read.found, page.value.messages, asking.isLost) });
-  if (read.restarted || at.next === undefined || !expiredCursor(page.error)) return page;
+  if (page.ok) return ok(withRead(read, at, page.value, asking));
+  if (!startsAgain(read, at, page.error)) return page;
   return ok({ ...read, at: fromTheStart(at.id, asking.since), seen: new Set(), restarted: true });
 };
+
+// A folder that no list named, and that is gone, was deleted since.
+const deletedSince = (asking: Asking, folder: MailFolder, error: MailReaderError): boolean => asking.unlisted.has(folder.id) && notFound(error);
 
 // One folder, read to its end from where the search stands.
 const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMailSearch, asking: Asking): Promise<Result<FolderSearch, StepError>> => {
@@ -100,11 +113,13 @@ const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMail
     const kept = pages > 0 && pages % PAGES_A_SAVE === 0 ? await asking.keep(search) : ok(undefined);
     if (!kept.ok) return kept;
     const further = await pageFurther(deps, read.at, read, asking);
-    // A folder that no list named, and that is gone, was deleted since: nothing is left to read of it.
-    if (!further.ok && asking.unlisted.has(folder.id) && notFound(further.error)) return ok({ search: { ...search, done: [...from.done, folder.id], at: rest } });
-    if (!further.ok) return ok({ search, refused: further.error });
+    if (!further.ok)
+      return ok(deletedSince(asking, folder, further.error) ? { search: { ...search, done: [...from.done, folder.id], at: rest } } : { search, refused: further.error });
     read = further.value;
     pages += 1;
+    // What it found so far is good. The rest of the folder is not known, so the next run reads the folder from its start.
+    if (read.twice === true)
+      return ok({ search: { ...from, at: [...rest, fromTheStart(folder.id, asking.since)], found: read.found }, refused: { kind: 'permanent', message: PAGE_TWICE } });
     deps.progress.detail(folder.name, `${String(pages)} pages read`);
   }
   return ok({ search: { ...from, done: [...from.done, folder.id], at: rest, found: read.found } });
