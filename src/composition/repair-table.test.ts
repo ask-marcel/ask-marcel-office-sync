@@ -5,7 +5,7 @@ import { BUSY, MEETING, SOURCES, copiesOf, failing, givenUp, holding, message, r
 import type { Refused, World } from '../test-helpers/repair-world.ts';
 
 // Each kind of fault that a repair can have, tried in each source.
-const SAYS = 'in which somebody had written';
+const SAYS = 'and somebody may have written in the old one';
 const reportOf = (files: FilesFake): string => files.written.get('kb/_sync-report.md') ?? '';
 const asideOf = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.includes('/_archive/'));
 
@@ -119,7 +119,7 @@ describe('a source whose state the disk refuses once a note was copied', () => {
       const shown = await run(files, {}, { ...worldOf('Yes.\n\n> Shall we meet?'), isFull: true });
 
       expect(copiesOf(files)).toEqual([held]);
-      expect([shown, reportOf(files)].map((text) => text.split('1 note in which somebody had written was written again.').length - 1)).toEqual([1, 1]);
+      expect([shown, reportOf(files)].map((text) => text.split('1 note was written again, and somebody may have written in the old one.').length - 1)).toEqual([1, 1]);
     });
   }
 });

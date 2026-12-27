@@ -41,13 +41,14 @@ const foldersOf = (kbRoot: string, copies: ReadonlyArray<string>): string =>
     ),
   ].join(', ');
 
-// `copies` are the paths under the archive.
+// `copies` are the paths under the archive. A repair copies an old note also when its source changed or the disk refused one of
+// its files, and then nobody wrote in it, so this does not say that somebody did.
 export const putAsideLine = (kbRoot: string, copies: ReadonlyArray<string>): string | undefined => {
   if (copies.length === 0) return undefined;
   const folders = foldersOf(kbRoot, copies);
   return copies.length === 1
-    ? `1 note in which somebody had written was written again. A copy of it, as it was, is in ${folders}.`
-    : `${copies.length} notes in which somebody had written were written again. A copy of each, as it was, is in ${folders}.`;
+    ? `1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in ${folders}.`
+    : `${copies.length} notes were written again, and somebody may have written in the old ones. A copy of each, as it was, is in ${folders}.`;
 };
 
 // The copies that an ordinary write made first. The tool knows only that a text is not the one that it wrote last, or that

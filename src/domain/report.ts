@@ -30,7 +30,7 @@ export type ReportNotes = {
   // of the whole run names every item still given up, from `givenUp`, so the list stays current.
   readonly gaveUp?: ReadonlyArray<ReportEntry>;
   readonly archived: ReadonlyArray<ReportEntry>;
-  // How many old notes were copied under the archive since somebody had written in them, and where.
+  // How many old notes were copied under the archive since somebody may have written in them, and where.
   readonly putAside?: string;
   // The command that asks again for what failed, for a source that no later run asks for by itself.
   readonly askAgain?: string;

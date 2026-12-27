@@ -9,7 +9,7 @@ describe('the words that somebody wrote into a note of version 0.3.0, after the 
       expect(added.files.written.get(added.path)).toEndWith('Yes.\n\n> Shall we meet?\n\nAsk Ben\n');
       expect(copiesOf(added.files)).toEqual([added.held]);
       expect(added.files.written.get('kb/_sync-report.md')).toContain(
-        '\n1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-09-10/.\n'
+        '\n1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-09-10/.\n'
       );
 
       for (const change of [(note: string): string => note.replace('Yes.', 'Yes, says Ben.'), (note: string): string => note.replace('\n---\n', '\nmy note: mine\n---\n')]) {

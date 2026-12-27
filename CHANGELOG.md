@@ -23,12 +23,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A prune deletes the leftover files of stopped runs too (a name that ends in `.~` and six characters), when their last write was
   before yesterday. They can hold the text of a mail, and until now they stayed after the prune of its note. The output
   counts them on the line `leftover files`.
-
-### Repaired
-
 - A word that somebody writes behind `team_id:` in a post of a Teams channel does not make `update` fail any more. The channel stays
   with the team that has it in Microsoft 365, and one other post with the right id is enough too. It can still happen when the team
   is deleted, or gives no access any more, and the word is in each post of the channel.
+- The sentence of a repair on the screen and in the report has new words: "1 note was written again, and somebody may have written in the
+  old one" (it was "1 note in which somebody had written was written again").
+- The screen and the report do not say any more that somebody had written in a note when the tool cannot know it.
 
 ## 0.4.0 (2026-12-27)
 

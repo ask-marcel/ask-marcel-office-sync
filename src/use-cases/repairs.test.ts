@@ -34,8 +34,8 @@ describe('what a run says of the old notes that it copied', () => {
   });
 
   it('is how many there were and where they are, on the screen and in the report', async () => {
-    const one = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-25/.';
-    const three = '3 notes in which somebody had written were written again. A copy of each, as it was, is in _archive/2026-12-25/, _archive/2026-12-25-2/.';
+    const one = '1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-12-25/.';
+    const three = '3 notes were written again, and somebody may have written in the old ones. A copy of each, as it was, is in _archive/2026-12-25/, _archive/2026-12-25-2/.';
 
     expect(await after(['kb/_archive/2026-12-25/Mailbox/a.md'])).toEqual(ok({ ...RUN, remark: one, notes: { ...RUN.notes, putAside: one } }));
     expect(await after(['kb/_archive/2026-12-25/a.md', 'kb/_archive/2026-12-25/b/c.md', 'kb/_archive/2026-12-25-2/a.md'], { ...RUN, remark: 'More.' })).toEqual(
@@ -55,7 +55,7 @@ describe('what a run says of the old notes that it copied', () => {
     };
     createSyncRepaired({ repairs, kbRoot: 'kb', sync })({ beforeStop }).catch(() => undefined);
 
-    expect(said.map((tell) => tell?.())).toEqual(['1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-25/.']);
+    expect(said.map((tell) => tell?.())).toEqual(['1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-12-25/.']);
   });
 
   it('know the text of a note that is safe, from this run or from one before, and no other text of it', () => {

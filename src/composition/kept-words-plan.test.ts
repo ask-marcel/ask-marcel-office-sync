@@ -22,7 +22,7 @@ const TASK: PlanTask = {
 };
 const CARD = 'kb/Planner/Offsite/To do/Venue.md';
 const COPY = 'kb/_archive/2026-12-24/Planner/Offsite/To do/Venue.md';
-const LINE = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-24/.';
+const LINE = '1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-12-24/.';
 
 const FULL: Result<never, FilesError> = { ok: false, error: { kind: 'write-failed', path: '', message: 'the disk is full' } };
 
