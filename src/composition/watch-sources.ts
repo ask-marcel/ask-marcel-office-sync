@@ -23,6 +23,7 @@ export const whileRunning = (files: Files, { here, onDisk }: Pick<SourceWaits, '
   readText: async (path) => here(async () => files.readText(path)),
   peekText: async (path) => here(async () => peekAt(files, path)),
   carry: (to, from) => files.carry?.(to, from),
+  wentAside: async (from, to) => files.wentAside?.(from, to),
   readBytes: async (path) => here(async () => files.readBytes(path)),
   listDirectoryNames: async (path) => here(async () => files.listDirectoryNames(path)),
   exists: async (path) => here(async () => files.exists(path)),

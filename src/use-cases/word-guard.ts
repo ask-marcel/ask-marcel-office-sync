@@ -25,7 +25,11 @@ export type WordGuard = {
   readonly keep: (path: string, held: Content) => Promise<Result<void, FilesError>>;
   // This text is in the note now, as the tool made it, or the write came to nothing.
   readonly wrote: (path: string, written: Content | undefined) => Promise<void>;
-  readonly moved: (from: string, to: string) => Promise<void>;
+  // `held`: the note, when it can be read. One that goes to the archive makes room for its next version, so it counts as a copy
+  // when somebody may have written in it, until it comes back.
+  readonly moved: (from: string, to: string, held?: string) => Promise<void>;
+  // The same for a note that a run moved there before it was killed.
+  readonly wentAside: (from: string, to: string, held: string) => Promise<void>;
   readonly kept: () => KeptCopies;
   // What came of the write of a note. The syncs name each item that they could not write, but a page that the tool draws
   // from the others only here.
@@ -88,6 +92,16 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
+  const isInArchive = (path: string): boolean => path.startsWith(`${kbRoot}/_archive/`);
+  const wentAside = async (from: string, to: string, held: string): Promise<void> => {
+    if (!isGuarded(kbRoot, from) || !isInArchive(to)) return;
+    const last = ofRun.get(from);
+    const whose = await texts.whose(from, held);
+    if (whose !== 'own' && last !== contentCode(held)) (whose === 'changed' || last !== undefined ? changed : unknown).push(to);
+  };
+  const cameBack = (copy: string): void => {
+    for (const copies of [changed, unknown]) if (copies.includes(copy)) copies.splice(copies.indexOf(copy), 1);
+  };
   const isOurs = (path: string, content: Content): boolean => (typeof content === 'string' ? isGuarded(kbRoot, path) : isFileGuarded(kbRoot, path));
   const carry = (to: string, from: ReadonlyArray<string>): void => {
     if (!from.some((path) => doubted.has(path))) return;
@@ -126,7 +140,10 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       if (hasAdded) ofRun.set(path, contentCode(written));
       else await texts.wrote(path, written);
     },
-    moved: async (from, to) => {
+    wentAside,
+    moved: async (from, to, held) => {
+      if (held !== undefined) await wentAside(from, to, held);
+      if (isInArchive(from)) cameBack(from);
       carry(to, [from]);
       await texts.moved(from, to);
     },
