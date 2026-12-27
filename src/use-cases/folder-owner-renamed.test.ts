@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { foldersOf } from '../domain/folder-owner.ts';
 import type { FiledKind } from '../domain/folder-owner.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import { createOwnerOf, folderFor } from './folder-owner.ts';
+import { createOwnerOf, folderFor, heldFolder } from './folder-owner.ts';
 
 const record = (kind: string, id: string, name: string): string => JSON.stringify({ version: 1, source: { kind, id, name }, lastRun: '2026-09-10T10:00:00Z' });
 
@@ -57,5 +57,43 @@ describe('the folder of a source that has another name now', () => {
     const { found } = await lookFor('plan', [['p1', 'New name']], { 'Old name': 'p1' });
 
     expect(found).toEqual([ok('Planner/New name')]);
+  });
+
+  // Two folders that an older version made for team t1, and no good record in the one with the name of today.
+  const twoFolders = async (today: 'damaged' | 'gone' | 'refused'): Promise<unknown[]> => {
+    const state = 'kb/Teams/New name/.sync-state.json';
+    const disk = createFilesFake({
+      texts: {
+        'kb/Teams/Old name/.sync-state.json': record('team', 't1', 'Old name'),
+        'kb/Teams/New name/a.md': '---\nteam_id: t1\n---\n',
+        ...(today === 'damaged' ? { [state]: '' } : {}),
+      },
+      directories: { 'kb/Teams': ['Old name', 'New name'] },
+    });
+    const refused = err({ kind: 'read-failed', path: state, message: 'EBUSY' } as const);
+    const files: typeof disk = { ...disk, readText: async (path) => (today === 'refused' && path === state ? refused : disk.readText(path)) };
+    const tree = async (folder: string): ReturnType<Parameters<typeof createOwnerOf>[0]['tree']> =>
+      ok([...disk.written.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => ({ path, size: 1, modified: '' })));
+    const deps = { files, kbRoot: 'kb', ownerOf: createOwnerOf({ files, kbRoot: 'kb', tree }) };
+    const source = { kind: 'team', id: 't1', name: 'New name' } as const;
+    return [await folderFor(deps, source, foldersOf(source)), await heldFolder(deps, source, foldersOf(source))];
+  };
+
+  it('stays the one with the name of today when its record is damaged or gone and its notes say whose it is', async () => {
+    expect(await twoFolders('damaged')).toEqual([ok('Teams/New name'), undefined]);
+    expect(await twoFolders('gone')).toEqual([ok('Teams/New name'), undefined]);
+  });
+
+  it('is none while the disk refuses the record of the one with the name of today', async () => {
+    const [place, held] = await twoFolders('refused');
+
+    expect(place).toMatchObject({ ok: false, error: { cause: 'read-failed' } });
+    expect(held).toBe('Teams/New name');
+  });
+
+  it('is the one with the old name when the one with the name of today is of another source', async () => {
+    const { found } = await lookFor('team', [['t1', 'New name']], { 'Old name': 't1', 'New name': 't2' });
+
+    expect(found).toEqual([ok('Teams/Old name')]);
   });
 });
