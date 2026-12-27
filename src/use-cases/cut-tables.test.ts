@@ -93,6 +93,18 @@ describe('a table that an earlier version cut at the wrong places', () => {
       expect(shown).toContain('somebody may have written');
     });
 
+    it(`goes to the archive too when somebody changed only a sign in the note of ${place.name}`, async () => {
+      const files = await older(place);
+      const [path, text] = noteIn(files);
+      const own = text.replace('North;1 | 50', 'North;1 | 5;0');
+      files.written.set(path, own);
+      const shown = await run(files, place.ask, later(worldOf(RIGHT, SECOND)));
+
+      expect(noteIn(files)[1]).toContain('| North | 1,50 |');
+      expect(copiesOf(files)).toEqual([own]);
+      expect(shown).toContain('somebody may have written');
+    });
+
     it(`keeps its note while the file of ${place.name} does not come, says it one time, and is tried again`, async () => {
       const files = await older(place);
       const [, text] = noteIn(files);
