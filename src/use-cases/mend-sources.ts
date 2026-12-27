@@ -1,10 +1,10 @@
 import { serializeChatsState } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
-import { chatsAskedAgain, chatsGivenUp, threadsAskedAgain } from '../domain/cut-files.ts';
+import { chatsAskedAgain, chatsGivenUp, daysStillAsked, threadsAskedAgain, threadsStillAsked } from '../domain/cut-files.ts';
 import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
 import { filesOfThread, olderForm, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { FileStores, ThreadRecord } from '../domain/mail-state.ts';
-import { CARRIED_MENDED, CUT_ASKED, mendedRemark } from '../domain/mended-notes.ts';
+import { CARRIED_MENDED, CELLS_ASKED, CUT_ASKED, cutCellsRemark, mendedRemark } from '../domain/mended-notes.ts';
 import type { CarriedMark } from '../domain/mended-notes.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import type { ReportEntry } from '../domain/report.ts';
@@ -14,11 +14,11 @@ import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { readableChats } from './bring-pictures.ts';
-import { countRepairedCards, findCutCards, notesToRepair } from './find-cut-cards.ts';
+import { countRepairedCards, findCellCards, findCutCards, isCutTable, notesToRepair, stillCut } from './find-cut-cards.ts';
 import { knownReasons } from './known-reasons.ts';
 import type { CutCards } from './find-cut-cards.ts';
-import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
-import type { MendCarriedDeps, Mended, WrongPage } from './mend-carried.ts';
+import { NO_CELLS, mendCarried, mendCells, mendPages, unmended, wrongPages } from './mend-carried.ts';
+import type { MendCarriedDeps, Mended, MendedCells, WrongPage } from './mend-carried.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
 import { saveStateTwice } from './paced-states.ts';
@@ -38,6 +38,8 @@ type Kept<S> = {
   readonly serialize: (state: S) => string;
   readonly filesOf: (state: S) => ReadonlyArray<string>;
   readonly askedAgain: (state: S, cards: ReadonlySet<string>) => S;
+  // Of these cards, those whose file did not come.
+  readonly stillAsked: (state: S, cards: ReadonlySet<string>) => ReadonlyArray<string>;
   readonly owed: (state: S, root: string) => Owed;
   // What version 0.3.0 gave up and the sync asks for again, marked one time.
   readonly givenUp?: (state: S) => S;
@@ -52,19 +54,23 @@ export type MendedFirst<E = StepError> = Mended & {
   readonly unsaved?: ReportEntry;
   readonly later?: () => Promise<number>;
   readonly pagesLeft?: () => Promise<Mended>;
+  // The notes of tables that stay cut at the wrong places, since nothing could be read again.
+  readonly cutTables?: () => Promise<ReadonlyArray<string>>;
 };
 
 const NOTHING: MendedFirst = { mended: 0, refused: [] };
 
 // `pages` are the notes of a saved mail with wrong letters. The sync that follows reads the mail again, and what it does
 // not bring is made from the disk after it, so the mark waits for that.
-type Pass<S> = { readonly state: S; readonly done: Mended; readonly pages: ReadonlyArray<WrongPage> };
+type Pass<S> = { readonly state: S; readonly done: Mended; readonly pages: ReadonlyArray<WrongPage>; readonly cells: MendedCells };
 
 const carriedPass = async <S extends CarriedMark>(deps: MendSourcesDeps, state: S, kept: Kept<S>): Promise<Pass<S>> => {
-  if (state.carriedMended === true) return { state, done: NOTHING, pages: [] };
-  const done = await mendCarried(deps, kept.filesOf(state));
+  const cells = state.cellsAsked === true ? NO_CELLS : await mendCells(deps, kept.filesOf(state));
+  if (state.carriedMended === true) return { state, done: { mended: cells.mended, refused: cells.refused }, pages: [], cells };
+  const carried = await mendCarried(deps, kept.filesOf(state));
   const pages = await wrongPages(deps.files, kept.filesOf(state));
-  return { state: done.refused.length > 0 || pages.length > 0 ? state : { ...state, ...CARRIED_MENDED }, done, pages };
+  const done = { mended: cells.mended + carried.mended, refused: [...cells.refused, ...carried.refused] };
+  return { state: done.refused.length > 0 || pages.length > 0 ? state : { ...state, ...CARRIED_MENDED }, done, pages, cells };
 };
 
 // The state of a source, when there is one that this version knows.
@@ -100,19 +106,35 @@ const pagesPass = async <S extends CarriedMark>(deps: MendSourcesDeps, path: str
   return read;
 };
 
+const cardsToAsk = async (deps: MendSourcesDeps, state: CarriedMark, files: ReadonlyArray<string>): Promise<CutCards> => {
+  if (state.cutAsked !== true) return findCutCards(deps.files, files);
+  return state.cellsAsked === true ? new Map() : findCellCards(deps.files, files);
+};
+
+// The mark for the tables comes only when there was one, so the record of a copy without any stays as it is.
+const withAsked = <S extends CarriedMark>(state: S, kept: Kept<S>, isFound: boolean, { refused }: MendedCells): S => {
+  const asked = state.cutAsked === true ? state : { ...(kept.givenUp?.(state) ?? state), ...CUT_ASKED };
+  return isFound && refused.length === 0 ? { ...asked, ...CELLS_ASKED } : asked;
+};
+
 // What the disk cannot make whole is asked for by the sync that follows, one time.
 const cutPass = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, pass: Pass<S>, kept: Kept<S>): Promise<{ readonly state: S; readonly done: MendedFirst }> => {
-  const { state, done, pages } = pass;
+  const { state, done, pages, cells } = pass;
   const before = kept.filesOf(state);
-  const cards: CutCards = state.cutAsked === true ? new Map() : await findCutCards(deps.files, before);
-  const marked = state.cutAsked === true ? state : { ...(kept.givenUp?.(state) ?? state), ...CUT_ASKED };
-  if (cards.size === 0 && pages.length === 0) return { state: marked, done };
+  const cards = await cardsToAsk(deps, state, before);
+  const tables = new Set([...cards].flatMap(([card, text]) => (isCutTable(card, text) ? [card] : [])));
+  const marked = withAsked(state, kept, tables.size > 0 || cells.isFound, cells);
+  if (cards.size === 0 && pages.length === 0 && !cells.isFound) return { state: marked, done };
+  const cutTables = async (): Promise<ReadonlyArray<string>> => {
+    const synced = await syncedAt(deps, path, kept);
+    return [...cells.left, ...(synced === undefined ? [] : await stillCut(deps.files, kept.stillAsked(synced, tables)))];
+  };
   const later = async (): Promise<number> => {
     const synced = await syncedAt(deps, path, kept);
     return countRepairedCards(deps.files, cards, { before, now: synced === undefined ? before : kept.filesOf(synced) });
   };
   const pagesLeft = async (): Promise<Mended> => pagesPass(deps, path, kept, pass, await syncedAt(deps, path, kept));
-  return { state: cards.size === 0 ? marked : kept.askedAgain(marked, new Set(cards.keys())), done: { ...done, later, pagesLeft } };
+  return { state: cards.size === 0 ? marked : kept.askedAgain(marked, new Set(cards.keys())), done: { ...done, later, pagesLeft, cutTables } };
 };
 
 // One time for a source, before its sync, and again while the disk refuses a note. A source with no state, or with
@@ -172,11 +194,41 @@ export type MendSources = {
 
 export const createMendSources = (deps: MendSourcesDeps): MendSources => ({
   mailbox: async (path) =>
-    mend(deps, path, { parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, askedAgain: threadsAskedAgain, owed: owedThreads }),
-  group: async (path) => mend(deps, path, { parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, askedAgain: threadsAskedAgain, owed: owedThreads }),
+    mend(deps, path, {
+      parse: parseMailboxState,
+      serialize: serializeMailboxState,
+      filesOf: filesOfThreads,
+      askedAgain: threadsAskedAgain,
+      stillAsked: threadsStillAsked,
+      owed: owedThreads,
+    }),
+  group: async (path) =>
+    mend(deps, path, {
+      parse: parseGroupState,
+      serialize: serializeGroupState,
+      filesOf: filesOfThreads,
+      askedAgain: threadsAskedAgain,
+      stillAsked: threadsStillAsked,
+      owed: owedThreads,
+    }),
   chats: async (path) =>
-    mend(deps, path, { parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, askedAgain: chatsAskedAgain, owed: owedDays, givenUp: chatsGivenUp }),
+    mend(deps, path, {
+      parse: readableChats,
+      serialize: serializeChatsState,
+      filesOf: filesOfDays,
+      askedAgain: chatsAskedAgain,
+      stillAsked: daysStillAsked,
+      owed: owedDays,
+      givenUp: chatsGivenUp,
+    }),
 });
+
+const relativeNotes = (kbRoot: string, notes: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(notes)].map((note) => relativeTo(kbRoot, note));
+
+const remarkOf = (lines: ReadonlyArray<string | undefined>): Pick<SourceRun, 'remark'> => {
+  const said = lines.filter((line) => line !== undefined);
+  return said.length === 0 ? {} : { remark: said.join('\n') };
+};
 
 export type SyncMendedDeps<I, E> = {
   readonly kbRoot: string;
@@ -190,7 +242,7 @@ export const createSyncMended =
   <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(deps: SyncMendedDeps<I, E>) =>
   async (input: I): Promise<Result<SourceRun, E>> => {
     if (input.dryRun) return deps.sync(input);
-    const { mended, refused, stopped, unsaved, later, pagesLeft } = await deps.mendFirst(input);
+    const { mended, refused, stopped, unsaved, later, pagesLeft, cutTables } = await deps.mendFirst(input);
     if (stopped !== undefined) return err(stopped);
     const failed = [...unmended(deps.kbRoot, refused), ...(unsaved === undefined ? [] : [unsaved])];
     const wholeNow = async (): Promise<number> => mended + (later === undefined ? 0 : await later());
@@ -200,10 +252,10 @@ export const createSyncMended =
     const whole = await wholeNow();
     const read = (await pagesLeft?.()) ?? NOTHING;
     const { summary, notes, source, remark } = done.value;
-    const lines = [remark, mendedRemark(whole + read.mended, source)].filter((line) => line !== undefined);
+    const cut = relativeNotes(deps.kbRoot, (await cutTables?.()) ?? []);
     return ok({
       ...done.value,
-      ...(lines.length === 0 ? {} : { remark: lines.join('\n') }),
+      ...remarkOf([remark, mendedRemark(whole + read.mended, source), cutCellsRemark(cut, source)]),
       summary: { ...summary, failed: summary.failed + failed.length + read.refused.length },
       notes: { ...notes, failed: [...notes.failed, ...failed, ...unmended(deps.kbRoot, read.refused)] },
     });
