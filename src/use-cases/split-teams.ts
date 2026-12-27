@@ -79,27 +79,41 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     if (listed.ok || refusedAccess(listed.error)) return true;
     return canPass(listed.error.kind) ? undefined : false;
   };
+  // Those of `ids` that are teams. Undefined when one of the answers is still to come.
+  const teamsAmong = async (ids: ReadonlyArray<string>): Promise<ReadonlyArray<string> | undefined> => {
+    const answers = await Promise.all([...new Set(ids)].map(async (id) => ({ id, team: await isTeam(id) })));
+    return answers.some(({ team }) => team === undefined) ? undefined : answers.flatMap(({ id, team }) => (team === true ? [id] : []));
+  };
   // The first team gives its channels, so each of those is its own, whatever a note says. Any other leaves when a team that it
   // names is one, and one without a note goes with it. Undefined when one of the answers is still to come.
   const notListed = async (foreign: ReadonlyArray<Told>): Promise<ReadonlyArray<Channel> | undefined> => {
-    const answers = await Promise.all([...new Set(foreign.flatMap(({ named }) => named))].map(async (id) => ({ id, team: await isTeam(id) })));
-    if (answers.some(({ team }) => team === undefined)) return undefined;
-    const real = answers.flatMap(({ id, team }) => (team === true ? [id] : []));
+    const real = await teamsAmong(foreign.flatMap(({ named }) => named));
+    if (real === undefined) return undefined;
     const teamOf = (named: ReadonlyArray<string>): string | undefined => (named.length === 0 ? real[0] : named.find((id) => real.includes(id)));
     return foreign.flatMap(({ id, state, named }) => {
       const team = teamOf(named);
       return team === undefined ? [] : [{ id, state, team }];
     });
   };
+  // The first team is gone, so only the notes say whose a channel is, and one without a note stays. When they name more than one
+  // team, the one that Microsoft knows is taken.
+  const byNotes = async (told: ReadonlyArray<Told>): Promise<Others | undefined> => {
+    const real = await teamsAmong(told.flatMap(({ named }) => (named.length > 1 ? named : [])));
+    if (real === undefined) return undefined;
+    const whose = told.map(({ id, state, named }) => ({ id, state, team: named.length > 1 ? named.find((one) => real.includes(one)) : named[0] }));
+    return {
+      channels: whose.flatMap(({ id, state, team }) => (team === undefined ? [] : [{ id, state, team }])),
+      unsure: whose.filter(({ team }) => team === undefined).map(({ state }) => state.name),
+    };
+  };
   // Asked only while the notes of a channel name another team and never the first. Undefined when Microsoft does not give the
-  // list now. When it never does, as for a team that is deleted, only the notes say whose a channel is, and one without a note stays.
+  // list now. When it never does, as for a team that is deleted, the notes say it.
   const othersOf = async (folder: string, { source, channels }: TeamState): Promise<Others | undefined> => {
     const all: ReadonlyArray<Told> = await Promise.all(Object.entries(channels).map(async ([id, state]) => ({ id, state, named: await namedIn(folder, state, source.id) })));
     const told = all.filter(({ named }) => named[0] !== source.id);
-    const byNote = told.flatMap(({ id, state, named: [team] }) => (team === undefined ? [] : [{ id, state, team }]));
-    if (byNote.length === 0) return { channels: [], unsure: [] };
+    if (told.every(({ named }) => named.length === 0)) return { channels: [], unsure: [] };
     const listed = await teams.listChannels(source.id);
-    if (!listed.ok) return canPass(listed.error.kind) ? undefined : { channels: byNote, unsure: told.filter(({ named }) => named.length === 0).map(({ state }) => state.name) };
+    if (!listed.ok) return canPass(listed.error.kind) ? undefined : byNotes(told);
     const own = new Set(listed.value.map(({ id }) => id));
     const leaving = await notListed(told.filter(({ id }) => !own.has(id)));
     return leaving === undefined ? undefined : { channels: leaving, unsure: [] };
