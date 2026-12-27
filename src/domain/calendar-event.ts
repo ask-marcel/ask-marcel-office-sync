@@ -4,7 +4,8 @@ import { firstText } from './utilities/first-text.ts';
 // One event in the signed-in user's calendar, as `get-calendar-event` answers for it. A single
 // meeting, a recurring series (one event carrying its rule) or an exception to one, each of which
 // the delta reports as its own thing and each of which is filed as its own document.
-export type Attendee = { readonly name: string; readonly address: string; readonly response: string; readonly required: boolean };
+// `isRoom` is there only for what Microsoft calls a resource: a meeting room or a device.
+export type Attendee = { readonly name: string; readonly address: string; readonly response: string; readonly required: boolean; readonly isRoom?: true };
 
 export type CalendarEvent = {
   readonly id: string;
@@ -103,7 +104,9 @@ const personOf = (raw: unknown): { readonly name: string; readonly address: stri
 const attendeeOf = (raw: unknown): Attendee | undefined => {
   const person = personOf(raw);
   if (person === undefined || !isRecord(raw)) return undefined;
-  return { ...person, response: readString(raw['status'], 'response') ?? '', required: readString(raw, 'type') !== 'optional' };
+  const type = readString(raw, 'type');
+  const isRoom = type === 'resource' ? ({ isRoom: true } as const) : {};
+  return { ...person, response: readString(raw['status'], 'response') ?? '', required: type !== 'optional', ...isRoom };
 };
 
 const DAY_NAMES: Readonly<Record<string, string>> = {

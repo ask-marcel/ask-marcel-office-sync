@@ -99,6 +99,15 @@ describe('who is in the meetings of the copy', () => {
     ]);
   });
 
+  it('leaves out a room or a device, which has an address but is no person', async () => {
+    const room = { type: 'resource', emailAddress: { name: 'Room Blue', address: 'room-blue@example.com' } };
+    const files = createFilesFake();
+    await run(files, { events: [event('a', '2026-09-10', { attendees: [room, JANE] })] });
+
+    expect(linesOf(files).map(({ attendees }) => attendees)).toEqual([[{ name: 'Jane Doe', email: 'jane@example.com' }]]);
+    expect([...files.written.values()].some((text) => text.includes('Room Blue'))).toBe(true);
+  });
+
   it('says which line is a series, and which series a date with a note of its own is of', async () => {
     const files = createFilesFake();
     await run(files, { events: [event('s', '2026-09-01', { type: 'seriesMaster' }), event('x', '2026-09-08', { type: 'exception', seriesMasterId: 's' })] });

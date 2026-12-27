@@ -1683,7 +1683,7 @@ JSON line for each event with a note, in the order of their start:
 - `series` is `true` on the line of a recurring series as a whole. A date of the series that has a note of its own has a line of its
   own, with the id of the series in `series_id`. Otherwise `series_id` is `null`.
 - `start` is UTC. `response` is your answer.
-- You can be among the `attendees`. `organizer` is `null` when Microsoft names none.
+- You can be among the `attendees`. A meeting room or a device is not. `organizer` is `null` when Microsoft names none.
 - A `name` or an `email` that Microsoft does not give is empty text. When it gives the address as the name, `name` is empty.
 - An event that version 0.4.0 or an earlier one wrote has no line until ask-marcel-office-sync writes its note again, for example when
   the event changes. When there is no line yet, there is no file.
