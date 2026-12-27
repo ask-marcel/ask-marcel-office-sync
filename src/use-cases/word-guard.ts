@@ -25,10 +25,12 @@ export type WordGuard = {
   readonly keep: (path: string, held: Content) => Promise<Result<void, FilesError>>;
   // This text is in the note now, as the tool made it, or the write came to nothing.
   readonly wrote: (path: string, written: Content | undefined) => Promise<void>;
-  // `held`: the note, when it can be read. One that goes to the archive makes room for its next version, so it counts as a copy
-  // when somebody may have written in it, until it comes back.
   // Whether a run that ended named the copy of this text already, since the disk did not let the note go then.
   readonly isTold: (path: string, held: Content) => Promise<boolean>;
+  // The source ended, so the record of the run names the copies of the texts that the disk did not let go.
+  readonly told: () => void;
+  // `held`: the note, when it can be read. One that goes to the archive makes room for its next version, so it counts as a copy
+  // when somebody may have written in it, until it comes back.
   readonly moved: (from: string, to: string, held?: string) => Promise<void>;
   // The same for a note that a run moved there before it was killed.
   readonly wentAside: (from: string, to: string, held: string) => Promise<void>;
@@ -93,6 +95,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   const ofRun = new Map<string, string>();
   // What each write that is on its way would write over.
   const under = new Map<string, Content>();
+  const heldBack = new Map<string, Content>();
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
@@ -144,7 +147,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       const hasAdded = added.delete(path);
       const held = under.get(path);
       under.delete(path);
-      if (written === undefined && held !== undefined) texts.tell(path, held);
+      if (written === undefined && held !== undefined) heldBack.set(path, held);
       if (written === undefined || !isOurs(path, written)) return;
       const isDoubted = doubted.has(path);
       mixed.delete(path);
@@ -154,6 +157,9 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       else await texts.wrote(path, written);
     },
     isTold: texts.isTold,
+    told: () => {
+      for (const [path, held] of heldBack) texts.tell(path, held);
+    },
     wentAside,
     moved: async (from, to, held) => {
       if (held !== undefined) await wentAside(from, to, held);
@@ -170,6 +176,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     refusedPages: () => [...refused].map(([path, reason]) => ({ path, reason: `this page stays as it was, and the next run draws it again: ${reason}` })),
     restart: () => {
       refused.clear();
+      heldBack.clear();
       changed.length = 0;
       unknown.length = 0;
     },

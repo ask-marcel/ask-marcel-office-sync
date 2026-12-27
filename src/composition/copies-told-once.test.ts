@@ -70,6 +70,24 @@ describe('a mail whose note the disk refuses on each day', () => {
     expect(copied(files).map((path) => files.written.get(path))).toEqual([`${text}\nAsk Ben\n`, `${text}\nAsk Ben and Jane\n`]);
   });
 
+  it('is named by the next run when its source had to stop, since the record of the run does not name it then', async () => {
+    const { files, note } = await madeCopy();
+    files.written.set(note, `${files.written.get(note) ?? ''}\nAsk Ben\n`);
+    await run(
+      refusing(files, (path) => path === note || (path === 'kb/Mailbox/.sync-state.json' && copied(files).length > 0)),
+      MAILBOX,
+      worldOn('09')
+    );
+    expect([changedNotes(files), copied(files).length]).toEqual([undefined, 1]);
+    await run(
+      refusing(files, (path) => path === note),
+      MAILBOX,
+      worldOn('10')
+    );
+
+    expect(changedNotes(files)).toEqual(FULL_COUNT('09'));
+  });
+
   it('is named by the next run when the one that copied it did not end', async () => {
     const { files, note } = await madeCopy();
     files.written.set(note, `${files.written.get(note) ?? ''}\nAsk Ben\n`);

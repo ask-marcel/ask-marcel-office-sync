@@ -147,8 +147,15 @@ const withRefusedPages = (run: SourceRun, words: Pick<WordGuard, 'refusedPages'>
   return { ...run, summary: { ...run.summary, failed: run.summary.failed + pages.length }, notes: { ...run.notes, failed: [...run.notes.failed, ...pages] } };
 };
 
+// A source that stopped has no line in the record of the run, so the next run names its copies.
+const endedWith = <E>(run: Result<SourceRun, E>, words: SyncRepairedDeps<never, E>['words']): Result<SourceRun, E> => {
+  if (!run.ok) return run;
+  words?.told?.();
+  return { ...run, value: withRefusedPages(run.value, words) };
+};
+
 export type SyncRepairedDeps<I, E> = {
-  readonly words?: Pick<WordGuard, 'kept' | 'refusedPages' | 'restart'>;
+  readonly words?: Pick<WordGuard, 'kept' | 'refusedPages' | 'restart'> & Partial<Pick<WordGuard, 'told'>>;
   readonly repairs: Repairs;
   readonly kbRoot: string;
   readonly sync: (input: I) => Promise<Result<SourceRun, E>>;
@@ -167,7 +174,7 @@ export const createSyncRepaired =
     };
     input.beforeStop?.({ putAside: said });
     const run = await sync(input);
-    const done = run.ok ? { ...run, value: withRefusedPages(run.value, words) } : run;
+    const done = endedWith(run, words);
     const line = said();
     const changedNotes = notesForPrograms(words, repairs.copies());
     words?.restart();
