@@ -114,14 +114,24 @@ export const createRepairs = (): Repairs => {
   };
 };
 
+const isNote = (copy: string): boolean => copy.endsWith('.md');
+
+// The notes that were not as the last run had recorded them. `told`: as below.
+const changedNotesIn = (words: Pick<WordGuard, 'kept'> | undefined, told: ReadonlyArray<string>): ReadonlyArray<string> =>
+  (words?.kept().changed ?? []).filter((copy) => isNote(copy) && !told.includes(copy));
+
+// The same for a program, with the notes that a repair wrote again, each copy one time. Only a run that has a word guard, as the
+// app always has, knows them all.
+const notesForPrograms = (words: Pick<WordGuard, 'kept'> | undefined, repaired: ReadonlyArray<string>): ReadonlyArray<string> =>
+  words === undefined ? [] : [...new Set([...changedNotesIn(words, []), ...repaired.filter(isNote)])];
+
 // What was copied before a write, in one sentence for each cause. `told`: the copies that a repair tells of itself.
 export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined, told: ReadonlyArray<string> = []): string | undefined => {
   const { changed, unknown } = words?.kept() ?? { changed: [], unknown: [] };
-  const isNote = (copy: string): boolean => copy.endsWith('.md');
   const notesOf = (copies: ReadonlyArray<string>): ReadonlyArray<string> => copies.filter((copy) => isNote(copy) && !told.includes(copy));
   const filesOf = (copies: ReadonlyArray<string>): ReadonlyArray<string> => copies.filter((copy) => !isNote(copy));
   const lines = [
-    changedLine(kbRoot, notesOf(changed)),
+    changedLine(kbRoot, changedNotesIn(words, told)),
     unknownLine(kbRoot, notesOf(unknown)),
     changedFilesLine(kbRoot, filesOf(changed)),
     unknownFilesLine(kbRoot, filesOf(unknown)),
@@ -159,8 +169,10 @@ export const createSyncRepaired =
     const run = await sync(input);
     const done = run.ok ? { ...run, value: withRefusedPages(run.value, words) } : run;
     const line = said();
+    const changedNotes = notesForPrograms(words, repairs.copies());
     words?.restart();
     if (!done.ok || line === undefined) return done;
     const { notes, remark } = done.value;
-    return { ok: true, value: { ...done.value, notes: { ...notes, putAside: line }, remark: remark === undefined ? line : `${remark}\n${line}` } };
+    const told = { ...done.value, notes: { ...notes, putAside: line }, remark: remark === undefined ? line : `${remark}\n${line}` };
+    return { ok: true, value: changedNotes.length === 0 ? told : { ...told, changedNotes } };
   };

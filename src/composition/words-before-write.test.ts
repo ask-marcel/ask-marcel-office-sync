@@ -68,6 +68,50 @@ describe('a copy of every kind of source, on three days with changes', () => {
   });
 });
 
+describe('the record of the last update, for a program', () => {
+  const lastUpdate = (files: FilesFake): Partial<Record<string, unknown>> => JSON.parse(files.written.get('kb/.last-update.json') ?? '{}') as Partial<Record<string, unknown>>;
+
+  it('names the notes in which somebody may have written, as the screen does, and only in the run that copied them', async () => {
+    const files = await everyKind();
+    writeInEach(files);
+    const { shown } = await updateSaying(files, { edited: '2026-09-11T08:00:00Z' }, '2026-09-11T10:00:00Z');
+    const first = lastUpdate(files);
+    await updateSaying(files, { edited: '2026-09-12T08:00:00Z' }, '2026-09-12T10:00:00Z');
+
+    const counts = shown.split(/ notes? (?:was|were) not as the last run/).slice(0, -1);
+    // A page of the whole copy is drawn after the sources, and is no note of one.
+    const pages = archived(files).filter((path) => path.split('/').length === 4).length;
+    const told = counts.reduce((sum, text) => sum + Number(text.split(/\s/).at(-1)), 0) - pages;
+    expect(told).toBeGreaterThan(1);
+    expect(first['changed_notes']).toEqual({ count: told, folders: ['_archive/2026-09-11'] });
+    expect(lastUpdate(files)).not.toHaveProperty('changed_notes');
+  });
+
+  it('names the note in which somebody wrote when the record of its source is damaged, and nothing when nobody wrote', async () => {
+    const changed: unknown[] = [];
+    for (const word of ['', '\nAsk Ben.\n']) {
+      const files = await wholeCopy();
+      const note = [...files.written.keys()].find((path) => path.startsWith('kb/Mailbox/') && path.endsWith('.md') && !path.includes('/_')) ?? '';
+      files.written.set(note, `${files.written.get(note) ?? ''}${word}`);
+      files.written.set('kb/Mailbox/.sync-state.json', '');
+      await updateSaying(files, {}, '2026-09-11T10:00:00Z');
+      changed.push(lastUpdate(files)['changed_notes']);
+    }
+
+    expect(changed).toEqual([undefined, { count: 1, folders: ['_archive/2026-09-11'] }]);
+  });
+
+  it('does not name a note that no record knows, as in the first update from an older version', async () => {
+    const files = await everyKind();
+    forget(files);
+    writeInEach(files);
+    await updateSaying(files, { edited: '2026-09-11T08:00:00Z' }, '2026-09-11T10:00:00Z');
+
+    expect(archived(files).length).toBeGreaterThan(0);
+    expect(lastUpdate(files)).not.toHaveProperty('changed_notes');
+  });
+});
+
 describe('six runs with other numbers each day', () => {
   const sixRuns = async (files: FilesFake): Promise<void> => {
     for (let day = 11; day < 17; day += 1) await updateSaying(files, { edited: `2026-09-${day}T08:00:00Z` }, `2026-09-${day}T10:00:00Z`);

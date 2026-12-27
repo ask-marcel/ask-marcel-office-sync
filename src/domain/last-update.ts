@@ -1,3 +1,4 @@
+import type { ChangedNotes } from './mended-notes.ts';
 import { parseJson } from './utilities/parse-json.ts';
 
 // When the last update that finished started, kept beside the knowledge base so that an update asked
@@ -7,13 +8,15 @@ import { parseJson } from './utilities/parse-json.ts';
 // of the last run that finished, full or named, so a named run never passes for a full update.
 // `problems` is there only when that full update could not write all of its problem file, for a program
 // that reads the file: an item it does not find there is no proof that all came.
+// `changed_notes` is of the last run, as `last_run` is: the notes that it copied because somebody may have
+// written in them, also those that a repair wrote again. Absent when there was none.
 // JSON.stringify leaves out a field whose value is undefined.
 const UNWRITTEN = 'unwritten';
 
 export type LastUpdate = { readonly at?: string; readonly unwritten?: boolean };
 
-export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false): string =>
-  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined }, undefined, 2)}\n`;
+export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false, changed?: ChangedNotes): string =>
+  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined, changed_notes: changed }, undefined, 2)}\n`;
 
 const fieldOf = (text: string, key: 'at' | 'problems'): unknown => {
   const raw = parseJson(text);

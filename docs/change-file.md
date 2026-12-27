@@ -568,6 +568,7 @@ at the start of the run and closes it at the end. The mailbox
 | `at` | The start time of the last `update` that got to the end. `--max-age` reads only this field. |
 | `last_run` | The start time of the last run that got to the end: an `update`, a named run, or a sync from the picker that ran one source or more. A stopped or killed run does not change it. |
 | `problems` | `unwritten`, only when the last full `update` could not write all the rows of its `problems.jsonl` (see [problems-file.md](problems-file.md)). Otherwise the field is not there. A named run keeps it. |
+| `changed_notes` | `count` and `folders`: how many notes the run in `last_run` copied because somebody may have written in them (a note that was not as the run before had recorded it, or that a repair wrote again), and the folders of the copies under the knowledge base. Not there when there was none. |
 
 A named run keeps the `at` of the last full update. Thus a named run does not make a later
 `update --max-age` skip the sources that the named run did not sync.
