@@ -143,7 +143,7 @@ describe('the files that killed runs left behind', () => {
     expect(outcome).toEqual({ ok: true, value: [] });
   });
 
-  it('do not stop the prune when the folder cannot be listed', async () => {
+  it('do not stop the prune when the folder cannot be listed, and the prune says that it did not look', async () => {
     const logger = createLoggerFake();
     const refused = (disk: PruneDisk): PruneDisk => ({
       ...disk,
@@ -162,7 +162,7 @@ describe('the files that killed runs left behind', () => {
       logger,
     });
 
-    expect(outcome).toEqual({ ok: true, value: [] });
+    expect(outcome).toMatchObject({ ok: true, value: [{ source: 'leftover files', pruned: 0, stuck: 0, notLookedAt: 'EACCES' }] });
     expect(JSON.stringify(logger.calls)).toContain('prune.leftovers-unread');
   });
 

@@ -19,7 +19,10 @@ const counts = (pruned: number, kept: number, bytes: number, stuck: number, dryR
   return `${done}, ${stuck} ${files} not deleted (kept in .sync-aside.json for the next run)`;
 };
 
-export const renderPruneSource = (pruned: SourcePruned, dryRun: boolean): string => `${pruned.source}: ${counts(pruned.pruned, pruned.kept, pruned.bytes, pruned.stuck, dryRun)}`;
+export const renderPruneSource = (pruned: SourcePruned, dryRun: boolean): string =>
+  pruned.notLookedAt === undefined
+    ? `${pruned.source}: ${counts(pruned.pruned, pruned.kept, pruned.bytes, pruned.stuck, dryRun)}`
+    : `${pruned.source}: not looked at in this prune, and the next one looks again (${pruned.notLookedAt})`;
 
 // Microsoft 365 has the note itself, and nobody has what a person wrote into it.
 export const renderPruneOwnWords = (dryRun: boolean): string =>

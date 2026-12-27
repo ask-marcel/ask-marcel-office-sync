@@ -19,7 +19,7 @@ export const pruneLeftovers = async (deps: PruneLeftoversDeps, dryRun: boolean):
   const listed = await deps.disk.tree(deps.kbRoot);
   if (!listed.ok) {
     deps.logger.warn('prune.leftovers-unread', { cause: listed.error.kind });
-    return [];
+    return [{ source: LEFTOVER_FILES, pruned: 0, kept: 0, bytes: 0, stuck: 0, lines: [], notLookedAt: listed.error.message }];
   }
   const limit = limitDay(QUIET_DAYS, deps.today());
   const old = listed.value.filter(({ path, modified }) => isLeftover(path) && isBefore(modified, limit));
