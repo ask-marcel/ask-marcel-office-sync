@@ -78,6 +78,11 @@ describe('the meetings with such a table', () => {
     expect(await look([event('a', WRONG), event('b', WHOLE), event('removed', WRONG)])).toEqual({ owed: ['a'], cut: [WRONG], asked: true });
   });
 
+  it('are asked for one time also when the list of their files is read in the same run', async () => {
+    expect(await look([event('a', WRONG)], { unlisted: ['a'] })).toEqual({ owed: ['a'], cut: [WRONG], asked: true });
+    expect(await look([event('b', WHOLE)], { unlisted: ['b'] })).toMatchObject({ cut: [], asked: undefined });
+  });
+
   it('are none when the copy has no such table, or asked for it before, or writes the meeting again in any case', async () => {
     expect(await look([event('b', WHOLE)])).toEqual({ owed: [], cut: [], asked: undefined });
     expect(await look([event('a', WRONG)], { cellsAsked: true })).toEqual({ owed: [], cut: [], asked: true });
