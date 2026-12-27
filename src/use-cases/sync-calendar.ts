@@ -1,3 +1,6 @@
+import type { MeetingLine } from '../domain/people-index.ts';
+import { PEOPLE_INDEX, addedText, meetingLine, meetingPeople } from '../domain/people-index.ts';
+import { redrawPeople } from './people-index.ts';
 import { relative as pathBetween } from 'node:path/posix';
 import { cutShortNotes } from '../domain/page-twice.ts';
 import { renderEventAttachment, renderEventDocument } from '../domain/calendar-document.ts';
@@ -39,7 +42,7 @@ import type { SaveState } from './paced-states.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Repairs } from './repairs.ts';
-import type { Files, FilesError } from './ports/files.ts';
+import type { AppendText, Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -105,6 +108,8 @@ export type SyncCalendarDeps = {
   readonly lastRun?: string;
   // Saves the record at once. Notes are written on the word of the save of what a run owes, so that one must not wait.
   readonly saveNow?: SaveState;
+  // Keeps the people of the events of each save, so a run that is killed loses none. Absent, they are written at the end only.
+  readonly appendText?: AppendText;
 };
 
 // `since` as the mailbox takes it: events starting before that day are listed by the delta and not
@@ -135,6 +140,8 @@ type Done = {
   readonly counted: Partial<RunSummary>;
   readonly notes: Partial<RunNotes>;
   readonly rows?: ReadonlyArray<Change>;
+  // Who is in the event that was written.
+  readonly people?: ReadonlyArray<MeetingLine>;
   // Microsoft was busy or did not answer.
   readonly busy?: boolean;
 };
@@ -400,6 +407,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     counted: { converted: 1, failed: attached.failed.length, skipped: attached.skipped.length },
     notes: { failed: owing.failed, skipped: attached.skipped },
     rows: row === undefined ? [] : [row],
+    people: [meetingLine(event)],
     busy: attached.busy,
   };
 };
@@ -547,6 +555,8 @@ type Progressing = {
   readonly before: CalendarState['retry'];
   readonly rows: ReadonlyArray<Change>;
   readonly given: ReadonlyArray<string>;
+  // The people of the events that this run wrote.
+  readonly people: ReadonlyArray<MeetingLine>;
 };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
@@ -556,7 +566,23 @@ const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing =
   before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
   given: [...carried.given, ...results.flatMap((done) => (done.rows ?? []).map((row) => row.key))],
+  people: [...carried.people, ...results.flatMap((done) => done.people ?? [])],
 });
+
+const startOf = (state: CalendarState): Progressing => ({ summary: EMPTY, notes: NO_NOTES, state, before: state.retry, rows: [], given: [], people: state.peopleOwed ?? [] });
+
+const peoplePath = (deps: SyncCalendarDeps): string => `${calendarRoot(deps.kbRoot)}/${PEOPLE_INDEX}`;
+
+// Before the save of the state: no later run reads an event again that the state holds as written. Lines that the disk does not
+// take now go into the state itself, so a run that is killed after the save loses none.
+const keepPeople = async (deps: SyncCalendarDeps, before: Progressing, next: Progressing): Promise<Progressing> => {
+  const fresh = next.people.slice(before.people.length);
+  if (fresh.length === 0) return next;
+  const owed = [...(next.state.peopleOwed ?? []), ...fresh];
+  const kept = await deps.appendText?.(peoplePath(deps), addedText(owed));
+  if (kept?.ok === false) deps.logger.warn('people.failed', { cause: kept.error.kind });
+  return { ...next, state: { ...next.state, peopleOwed: kept?.ok === true ? undefined : owed } };
+};
 
 const save = async (deps: SyncCalendarDeps, input: SyncCalendarInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
   const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
@@ -639,7 +665,7 @@ const writeChanged = async (
 ): Promise<Result<Progressing, StepError>> => {
   let progressing = carried;
   for (const window of windowsOf(ids, asked.last, input.concurrency)) {
-    const next = fold(progressing, await writeWindow(deps, input, progressing, window, asked));
+    const next = await keepPeople(deps, progressing, fold(progressing, await writeWindow(deps, input, progressing, window, asked)));
     const saved = next.state === progressing.state ? ok(next) : await save(deps, input, next);
     if (!saved.ok) return saved;
     progressing = saved.value;
@@ -716,6 +742,14 @@ const writeAgenda = async (deps: SyncCalendarDeps, input: SyncCalendarInput, don
   return ok(written.ok ? [] : agendaFailed(deps, 'agenda.failed', written.error));
 };
 
+// Who was in each event of the copy, drawn whole at the end of the run.
+const writePeople = async (deps: SyncCalendarDeps, { people, state }: Progressing): Promise<ReadonlyArray<ReportEntry>> => {
+  const drawn = await redrawPeople(deps.files, peoplePath(deps), (written) => meetingPeople(written, people, state));
+  if (drawn.ok) return [];
+  deps.logger.warn('people.failed', { cause: drawn.error.kind });
+  return [{ path: PEOPLE_INDEX, reason: drawn.error.message }];
+};
+
 const finish = async (
   deps: SyncCalendarDeps,
   input: SyncCalendarInput,
@@ -723,11 +757,14 @@ const finish = async (
   done: Progressing,
   { deltaLink, cutShort }: CalendarRead
 ): Promise<Result<SourceRun, StepError>> => {
-  const saved = await save(deps, input, { ...done, state: cursorAfter(before, done, deltaLink, input.since) });
+  const people = await writePeople(deps, done);
+  const next = cursorAfter(before, done, deltaLink, input.since);
+  // The file has all lines now, so the state keeps none for it any more.
+  const saved = await save(deps, input, { ...done, state: people.length === 0 ? { ...next, peopleOwed: undefined } : next });
   if (!saved.ok) return saved;
   const agenda = await writeAgenda(deps, input, done);
   if (!agenda.ok) return agenda;
-  const alsoFailed = [...cutShortNotes(CALENDAR_NAME, cutShort), ...agenda.value];
+  const alsoFailed = [...cutShortNotes(CALENDAR_NAME, cutShort), ...people, ...agenda.value];
   const summary = { ...done.summary, failed: done.summary.failed + alsoFailed.length };
   const notes = withGaveUp({ ...done.notes, failed: [...done.notes.failed, ...alsoFailed], givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
@@ -851,13 +888,7 @@ export const createSyncCalendar =
     const all = [...new Set([...unnamed, ...ids])];
     await nameOwed(deps, state, all);
     deps.progress.start(all.length, CALENDAR_NAME);
-    const written = await writeChanged(
-      deps,
-      input,
-      fold({ summary: EMPTY, notes: NO_NOTES, state, before: state.retry, rows: [], given: [] }, [...gone, notListed(notRead)]),
-      all,
-      askedFor(state, due, unnamed)
-    );
+    const written = await writeChanged(deps, input, fold(startOf(state), [...gone, notListed(notRead)]), all, askedFor(state, due, unnamed));
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;

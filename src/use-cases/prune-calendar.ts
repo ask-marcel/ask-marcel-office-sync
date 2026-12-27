@@ -1,3 +1,5 @@
+import { PEOPLE_INDEX, meetingPeople } from '../domain/people-index.ts';
+import { redrawPeople } from './people-index.ts';
 import { AGENDA_FILE, parseAgenda } from '../domain/agenda.ts';
 import type { CalendarState } from '../domain/calendar-state.ts';
 import { CALENDAR_NAME, parseCalendarState, serializeCalendarState, withoutEvent } from '../domain/calendar-state.ts';
@@ -13,7 +15,8 @@ import { CALENDAR_STATE_FILE, calendarRoot } from './sync-calendar.ts';
 // A pruned event leaves its attempts too: a sync would go on to ask for the file it could not read, and
 // name it, for a note that is gone.
 const withoutOne = (state: CalendarState, id: string): CalendarState => {
-  const left = withoutAge(withoutEvent(state, id), id);
+  const owed = state.peopleOwed?.filter((line) => line.event_id !== id);
+  const left = withoutAge(withoutEvent(owed === undefined ? state : { ...state, peopleOwed: owed }, id), id);
   return left.retry?.[id] === undefined ? left : { ...left, retry: clearAttempt(left.retry, id) };
 };
 
@@ -51,7 +54,11 @@ export const calendarPrunes = async (deps: SourcePruneDeps, limit: string): Prom
         current = withPruneMark(withReachNoted(withoutEvents(current, pruned), { [current.source.id]: current.since }, deps.reach), limit, owed);
         return saveState(deps.files, path, serializeCalendarState(current));
       },
-      indexes: async (pruned) => agendaWithout(deps, pruned),
+      indexes: async (pruned) => {
+        await agendaWithout(deps, pruned);
+        const people = await redrawPeople(deps.files, `${root}/${PEOPLE_INDEX}`, (written) => meetingPeople(written, [], current));
+        if (!people.ok) deps.logger.warn('people.failed', { cause: people.error.kind });
+      },
     },
   ];
 };
