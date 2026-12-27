@@ -2112,7 +2112,7 @@ Limits:
 #### Who is in each chat
 
 Each run of the chats also keeps `Chats/_meta/people.jsonl`, with the addresses that Teams gives. No extra call is made for it. The
-file has one JSON line for each chat in the copy:
+file has one JSON line for each chat in the copy that Teams listed since the file is kept:
 
 ```json
 {"chat_id":"19:aaa111@thread.v2","kind":"group","folder":"Budget review","last_message":"2026-11-13T09:00:00Z","days":["2026-11-12","2026-11-13"],"members":[{"id":"0000-jane","name":"Jane Doe","email":"jane@example.com"}]}
@@ -2121,8 +2121,9 @@ file has one JSON line for each chat in the copy:
 - `kind` is `oneOnOne`, `group` or `meeting`. `folder` is the folder of the chat in `Chats/`.
 - `days` are the days that have a note, as `YYYY-MM-DD`, in the same time zone as the notes. `last_message` is UTC.
 - `members` are the others in the chat, without you. An `id`, a `name` or an `email` that Teams does not give is empty text.
-- A chat that you did not choose has no line. The first `update` after version 0.4.0 writes a line for each chat in the copy.
-- A chat that Teams does not list any more keeps the people of its last line.
+- A chat that you did not choose has no line. The first `update` after version 0.4.0 writes the lines for an older copy.
+- A chat that Teams does not list any more keeps the people of its last line. A chat of the copy that Teams did not list since
+  this file is kept has no line.
 
 ### What a group inbox sync writes
 
