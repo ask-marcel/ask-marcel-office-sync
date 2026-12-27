@@ -81,7 +81,7 @@ const STATES: Readonly<Record<Source, unknown>> = {
   },
 };
 
-const LINE = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-09-10/.';
+const LINE = '1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-09-10/.';
 
 // The copy is there as it was, the new note has the words too, and the line is one time on the screen and in the report.
 const holdsAll = (files: FilesFake, folder: string, shown: string): void => {

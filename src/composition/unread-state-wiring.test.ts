@@ -113,7 +113,9 @@ describe('an update with a damaged state', () => {
     expect(ran.shown).toContain(`The record of what was copied from ${source.label} was damaged. It is kept in _archive/2026-09-11/${stateOf(source).slice('kb/'.length)}`);
     expect(disk.written.get('kb/_sync-report.md')).toContain(`from ${source.label} was damaged`);
     expect(archived(disk, stateOf(source))).toEqual([broken]);
-    expect(ran.shown).toMatch(/(?:1 note|\d notes) in which somebody had written (?:was|were) written again\. A copy of (?:it|each), as it was, is in _archive\/2026-09-11\/\./);
+    expect(ran.shown).toMatch(
+      /(?:1 note was|\d notes were) written again, and somebody may have written in the old ones?\. A copy of (?:it|each), as it was, is in _archive\/2026-09-11\/\./
+    );
     expect(JSON.parse(disk.written.get('kb/.reread-sources.json') ?? '')).toStrictEqual([]);
     readWhole(disk, source);
 

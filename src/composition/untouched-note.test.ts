@@ -41,13 +41,14 @@ describe('a mail with a saved mail in it, in a copy of version 0.3.0', () => {
       expect(note).toContain('Notes.msg m2');
       expect(copiesOf(files)).toStrictEqual([]);
       expect(shown).not.toContain('somebody had written');
+      expect(shown).not.toContain('somebody may have written');
     });
 
     it(`is copied when a reply came and somebody wrote in it: ${name}`, async () => {
       const { files, shown, note } = await old('\nAsk Ben\n');
       expect(note).toContain('Notes.msg m2');
       expect(copiesOf(files).filter((copy) => copy.endsWith('\nAsk Ben\n'))).toHaveLength(1);
-      expect(shown).toContain('1 note in which somebody had written was written again.');
+      expect(shown).toContain('1 note was written again, and somebody may have written in the old one.');
     });
   }
 });
@@ -63,7 +64,7 @@ describe('a card of a saved mail in which somebody wrote, while a list of its ma
         if (day === '12') files.written.set(card, `${files.written.get(card) ?? ''}\nAsk Zoe\n`);
         const mail = mailOn(2, day === '15' ? {} : { failCalls: { sharepointLinks: BUSY } });
         const shown = await run(files, {}, { ...worldOf(WHOLE), mail, delivered: REPLIES[1]?.received, now: `2026-09-${day}T10:00:00Z` });
-        if (shown.includes('somebody had written')) told.push(day);
+        if (shown.includes('and somebody may have written in the old one')) told.push(day);
       }
       expect(told).toEqual(['12']);
       expect(copiesOf(files)).toHaveLength(1);
@@ -91,6 +92,7 @@ describe('a mail with a saved mail in it, in the copy of this version', () => {
       expect([...files.written].find(([path]) => path.endsWith('/offsite.md'))?.[1]).toContain('Notes.msg m3');
       expect(copiesOf(files)).toStrictEqual([]);
       expect(files.written.get('kb/_sync-report.md')).not.toContain('somebody had written');
+      expect(files.written.get('kb/_sync-report.md')).not.toContain('somebody may have written');
     });
 
     it(`has a card that the disk refused in the first run by the next one, and the report names it: ${name}`, async () => {

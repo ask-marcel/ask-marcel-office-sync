@@ -112,7 +112,7 @@ describe('a source that is stopped in the middle of its work', () => {
     const shown = await update(disk, 1, late, convert);
     late.end();
 
-    const line = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-09-09/.';
+    const line = '1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-09-09/.';
     expect([shown, reportOf(disk.files)].map((text) => text.split(line).length - 1)).toEqual([1, 1]);
     expect(disk.files.written.get('kb/_archive/2026-09-09/Chats/Old/2026-09-07/Offsite.eml.md')).toContain('Ask Ben');
   });

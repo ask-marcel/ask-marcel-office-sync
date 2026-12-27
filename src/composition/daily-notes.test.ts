@@ -110,6 +110,7 @@ describe('a run with no repair to make', () => {
       expect(held.map((path) => own.written.get(path.replace('kb/', 'kb/_archive/2026-09-11/')))).toEqual(held.map((path) => `${before[path] ?? ''}\nAsk Ben\n`));
       expect(held.filter((path) => aside(plain).some((one) => one.endsWith(path.slice('kb/'.length))))).toStrictEqual([]);
       expect(own.written.get('kb/_sync-report.md')).not.toContain('somebody had written');
+      expect(own.written.get('kb/_sync-report.md')).not.toContain('written again, and somebody may have written');
     });
   }
 });
