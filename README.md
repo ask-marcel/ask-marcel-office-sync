@@ -538,7 +538,7 @@ units of a kind that `--prune-skip` leaves out all stay, so each of their links 
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
 `Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
 ask-marcel-office-sync writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
-units that stay. In
+units that stay. A pruned day leaves the line of its chat in `Chats/_meta/people.jsonl`. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
 shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
@@ -769,6 +769,7 @@ kb/
   Chats/
     .sync-state.json                the chats that ask-marcel-office-sync follows, and each day filed
     _index.md                       every chat, the latest message first
+    _meta/people.jsonl              who is in each chat, with the address
     <Chat>/                         the topic, the meeting title, or the names of the other people
       _index.md                     every day of the chat, the latest first
       2026-11-13.md                 the messages of that day, in order
@@ -2107,6 +2108,21 @@ Limits:
   view that Teams makes (see `docs/request-teams-chat-library.md`).
 - The `--since` day is counted in UTC for a chat, as for mail. To write the note of that day again, ask-marcel-office-sync reads
   the chat from the day before it. It files nothing from before the `--since` day.
+
+#### Who is in each chat
+
+Each run of the chats also keeps `Chats/_meta/people.jsonl`, with the addresses that Teams gives. No extra call is made for it. The
+file has one JSON line for each chat in the copy:
+
+```json
+{"chat_id":"19:aaa111@thread.v2","kind":"group","folder":"Budget review","last_message":"2026-11-13T09:00:00Z","days":["2026-11-12","2026-11-13"],"members":[{"id":"0000-jane","name":"Jane Doe","email":"jane@example.com"}]}
+```
+
+- `kind` is `oneOnOne`, `group` or `meeting`. `folder` is the folder of the chat in `Chats/`.
+- `days` are the days that have a note, as `YYYY-MM-DD`, in the same time zone as the notes. `last_message` is UTC.
+- `members` are the others in the chat, without you. An `id`, a `name` or an `email` that Teams does not give is empty text.
+- A chat that you did not choose has no line. The first `update` after version 0.4.0 writes a line for each chat in the copy.
+- A chat that Teams does not list any more keeps the people of its last line.
 
 ### What a group inbox sync writes
 
