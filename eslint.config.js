@@ -46,7 +46,7 @@ const FS_BAN = {
 // memberships and attachments were, until 2026-12). Let through: a request for one entry (`top: '1'`),
 // the sweep that its use case pages itself, and the commands that answer with no next link of Graph.
 const PAGED_ELSEWHERE = 'mail-folder-messages-delta$|teams-chat|accessible-drives$|sharepoint-site-members$';
-const NOT_READ_WHOLE = ":not(CallExpression[callee.name=/^(every(Page|Entry)|foldersOf)$/] *):not(CallExpression:has(Property[key.name='top'][value.value='1']) > *)";
+const NOT_READ_WHOLE = ":not(CallExpression[callee.name=/^(every(Page|PageOfChanges|Entry)|foldersOf)$/] *):not(CallExpression:has(Property[key.name='top'][value.value='1']) > *)";
 const LIST_BAN = [`Literal[value=/^list-(?!${PAGED_ELSEWHERE})/]`, 'TemplateElement[value.raw=/^list-/]'].map((asked) => ({
   selector: `${asked}${NOT_READ_WHOLE}`,
   message: 'A list is read to its last page: ask for it with `everyEntry` or `everyPage` of src/infra/every-page.ts, never with a bare call.',
