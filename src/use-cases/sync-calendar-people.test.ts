@@ -10,6 +10,7 @@ import { killedAfter } from '../test-helpers/killed-files.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import type { AppendText, Files } from './ports/files.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import { createSyncCalendar } from './sync-calendar.ts';
 
 const PEOPLE = 'kb/Calendar/_meta/people.jsonl';
@@ -34,7 +35,12 @@ const event = (id: string, day: string, over: Readonly<Record<string, unknown>> 
   return parsed;
 };
 
-type Asked = { readonly events: ReadonlyArray<CalendarEvent>; readonly changes?: ReadonlyArray<EventChange>; readonly appendText?: AppendText | 'none' };
+type Asked = {
+  readonly events: ReadonlyArray<CalendarEvent>;
+  readonly changes?: ReadonlyArray<EventChange>;
+  readonly appendText?: AppendText | 'none';
+  readonly recordChanges?: RecordChanges;
+};
 
 const createWhole =
   (files: Files): AppendText =>
@@ -54,7 +60,7 @@ const createAppending =
     throw new Error('killed');
   };
 
-const run = async (files: Files, { events, changes, appendText = createWhole(files) }: Asked): Promise<Awaited<ReturnType<ReturnType<typeof createSyncCalendar>>>> =>
+const run = async (files: Files, { events, changes, appendText = createWhole(files), recordChanges }: Asked): Promise<Awaited<ReturnType<ReturnType<typeof createSyncCalendar>>>> =>
   createSyncCalendar({
     reader: createCalendarReaderFake({
       changes: changes ?? events.map(({ id }) => ({ id, removed: false })),
@@ -68,7 +74,7 @@ const run = async (files: Files, { events, changes, appendText = createWhole(fil
     kbRoot: 'kb',
     timezone: 'UTC',
     ...(appendText === 'none' ? {} : { appendText }),
-  })({ dryRun: false, concurrency: 1 });
+  })({ dryRun: false, concurrency: 1, ...(recordChanges === undefined ? {} : { recordChanges }) });
 
 const linesOf = (files: FilesFake): ReadonlyArray<Record<string, unknown>> =>
   (files.written.get(PEOPLE) ?? '')
@@ -106,6 +112,23 @@ describe('who is in the meetings of the copy', () => {
 
     expect(linesOf(files).map(({ attendees }) => attendees)).toEqual([[{ name: 'Jane Doe', email: 'jane@example.com' }]]);
     expect([...files.written.values()].some((text) => text.includes('Room Blue'))).toBe(true);
+  });
+
+  it('does not make a meeting with a room look changed in a copy that an older version made', async () => {
+    const ROOM = { type: 'resource', emailAddress: { name: 'Room Blue', address: 'room-blue@example.com' } };
+    const withAnswer = (response: string, lastModifiedDateTime: string): CalendarEvent =>
+      event('a', '2026-09-10', { attendees: [JANE, ROOM], responseStatus: { response }, lastModifiedDateTime });
+    const older = withAnswer('notResponded', '2026-09-08T00:00:00Z');
+    const files = createFilesFake();
+    await run(files, { events: [{ ...older, attendees: older.attendees.map(({ name, address, response, required }) => ({ name, address, response, required })) }] });
+    const seen: unknown[] = [];
+    const recordChanges: RecordChanges = async (changes) => {
+      seen.push(...changes);
+      return ok(undefined);
+    };
+    await run(files, { events: [withAnswer('accepted', '2026-09-09T00:00:00Z')], recordChanges });
+
+    expect(seen).toMatchObject([{ what: ['response'] }]);
   });
 
   it('says which line is a series, and which series a date with a note of its own is of', async () => {
