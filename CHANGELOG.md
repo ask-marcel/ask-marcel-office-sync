@@ -73,6 +73,9 @@ keeps the addresses of the people in your chats and meetings, since two people c
 - **A note that the disk refuses is not named again on each day.** When a note was open in another program, each update said again that somebody
   may have written in it, and also said it of the card of a saved mail that nobody had changed. Now a text is copied and named one time. When
   you write in the note again, the new text gets its own copy and is named too.
+- **A full disk does not stop the updates for ever.** It could leave a lock file with no text, `kb/.sync.lock.<code>.0`, and then each update,
+  `get` and `prune` ended with exit code 4, also after there was space again, until somebody deleted that file. Now such a file goes
+  away at once. One that is there already stops nobody any more when it is older than a minute.
 - A PDF with scanned pages takes less memory: for 20 pages, one of ours took 455 to 468 MB and not 532 to 695 MB.
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 - A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.
@@ -102,6 +105,10 @@ New ones:
 - When Microsoft gives the same page two times at each run, that chat, plan, list or group inbox gets nothing
   new until it stops. Each run says it.
 - A chat that Teams does not list, and a meeting whose note was not written again since 0.4.0, have no line with their people.
+- When you wrote in a note of a copy that 0.3.0 made, and the note changes later, your old note is copied to `_archive/` and the screen and
+  the report say so. But `changed_notes` does not count it, since no record says who wrote it.
+- When the computer stops in the very moment between the write of a note and the save of its record, a copy of the old note can be in
+  `_archive/` and nothing names it.
 - If you go back to 0.4.0, the two files with the people stay as they are and get old.
 
 ## 0.4.0 (2026-12-27)

@@ -182,7 +182,9 @@ computer stopped), the next run takes the lock. It does this also when another p
 id now: the file holds the start of the process too, and the run compares it. It compares only on the same
 computer and in the same container (`where` in the file: a short code, not the name of the computer). When
 that computer does not tell when a process started, the lock stays. To remove a lock by hand, make sure that
-no ask-marcel-office-sync process runs, then delete `kb/.sync.lock`.
+no ask-marcel-office-sync process runs, then delete `kb/.sync.lock`. When the disk is full, no lock can be made: the run
+stops with exit code 4 and says so, and leaves no lock file with no text. A lock file with no text that something else left, for
+example a computer that stopped, holds the store for one minute.
 
 **A container or a second computer that shares the folder of the knowledge base** cannot see the process of
 the other one. So a run changes the time of `kb/.sync.lock` each 15 seconds while it works. When a run finds a
