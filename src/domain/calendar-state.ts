@@ -45,12 +45,23 @@ export type EventRecord = {
 };
 
 // What a change row of an event compares: its times, whether it is cancelled, my answer, and the rest
-// of what its note shows.
+// of what its note shows. An attendee counts by these four fields, in this order: with one more, each event that an older version
+// wrote would look changed.
 export const eventMarks = (event: CalendarEvent): Marks => ({
   time: `${event.start} ${event.end} ${String(event.allDay)}`,
   status: event.cancelled ? 'cancelled' : '',
   response: event.response,
-  content: contentMark([event.subject, event.body, event.location, event.organizer, event.attendees, event.joinUrl, event.recurrence, event.categories, event.hasAttachments]),
+  content: contentMark([
+    event.subject,
+    event.body,
+    event.location,
+    event.organizer,
+    event.attendees.map(({ name, address, response, required }) => ({ name, address, response, required })),
+    event.joinUrl,
+    event.recurrence,
+    event.categories,
+    event.hasAttachments,
+  ]),
 });
 
 // The master an exception belongs to and the note of the master it linked to, or the notes of the
