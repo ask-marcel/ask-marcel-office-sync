@@ -1,4 +1,4 @@
-import { parseChat } from '../domain/chat.ts';
+import { chatPeopleOf, parseChat } from '../domain/chat.ts';
 import type { Chat } from '../domain/chat.ts';
 import { conversionParts, partMarkdown, withMarkdown } from '../domain/chat-markdown.ts';
 import { chatMessageHtml, parseChatMessage } from '../domain/chat-message.ts';
@@ -72,6 +72,13 @@ const readMessage = (entry: unknown, ownId: string | undefined): ReadonlyArray<R
   return message === undefined ? [] : [{ message, html: chatMessageHtml(entry) }];
 };
 
+const chatOf = (entry: unknown, ownId: string | undefined, told: Parameters<ChatReader['listChats']>[1]): ReadonlyArray<Chat> => {
+  const chat = parseChat(entry, ownId);
+  if (chat === undefined) return [];
+  told?.(chat.id, chatPeopleOf(entry, ownId));
+  return [chat];
+};
+
 const HISTORY = 'list-teams-chat-history';
 
 // `convertBytes` converts the HTML of the messages to markdown in a child process with a time limit.
@@ -112,7 +119,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
   return {
     // Who is signed in is asked of Graph first: it is what takes them off the members a chat is named
     // by, and a sign-in that lapsed for every source shows here as what it is.
-    listChats: async (cutShort) => {
+    listChats: async (cutShort, told) => {
       const own = await me();
       if (!own.ok) return own;
       const ownId = readString(own.value, 'id');
@@ -123,7 +130,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
         const page = await substrate('list-teams-chats-with-messages', params);
         if (!page.ok) return page;
         const listed = listAt(page.value, 'chats');
-        chats.push(...listed.flatMap((entry) => parseChat(entry, ownId) ?? []));
+        chats.push(...listed.flatMap((entry) => chatOf(entry, ownId, told)));
         const next = onwardFrom(page.value, 'hasMoreData', 'continuationToken', seen);
         if (next === undefined && listed.length >= Number(CHATS_PAGE) && isRecord(page.value) && page.value['hasMoreData'] === true) cutShort?.();
         params = next === undefined ? undefined : { pageSize: CHATS_PAGE, continuationToken: next };
