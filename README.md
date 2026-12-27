@@ -958,8 +958,8 @@ its note too.
 A CSV, HTML, XML or other text file can be in UTF-8, in UTF-16 or in Windows-1252, which Excel and Notepad
 on Windows write. An HTML or XML file can also name another character set, but not ISO-2022-JP. The note has the correct
 text for each of them. A CSV or a text cannot name its character set: one in another set, for example Windows-1251 or
-GBK, is read as Windows-1252, and its letters are then wrong in the note. A file inside a zip, a `.msg` or an attached
-mail must be in UTF-8.
+GBK, is read as Windows-1252, and its letters are then wrong in the note. The same is true for a text file inside a zip, a
+`.msg` or an attached mail. A CSV can have a comma, a `;` or a tab between its cells.
 
 ask-marcel-office-sync puts a zip file of a library into a folder with the full name of the zip file, for example
 `Livraison.zip/`. The markdown of each file in the zip file goes into this folder too, in the folders
@@ -1040,6 +1040,10 @@ show that. One that is written in HTML only had its raw HTML in the note. A larg
 is on your disk in full, so its note only says it in plain words: open the file itself. The empty note of a zip in a
 saved mail gets the text of the files in the zip, from your disk. A large CSV file of a meeting now comes beside its note,
 as one of a mail does, and the report names it one time.
+
+Up to version 0.4.0 a CSV file with `;` or a tab between its cells was cut at its commas, so the numbers in its note can be wrong. The first
+`update` finds such a note by the signs in its cells and reads the file again, one time. A table in a zip or in a saved mail is
+made again from your disk. A file that cannot be read keeps its old note, and the screen names it one time.
 
 Version 0.3.0 read each CSV and HTML file as UTF-8. A file in Windows-1252 or UTF-16 has wrong letters in its note then:
 `�` in place of an accent, or gaps between the letters. The same first `update` asks for these files again, one time,

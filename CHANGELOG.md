@@ -15,7 +15,8 @@ keeps the addresses of the people in your chats and meetings, since two people c
 
 ### How to update from 0.4.0
 
-- Install it and run `ask-marcel-office-sync update` as usual. Nothing is downloaded again for this version, and no setting changes.
+- Install it and run `ask-marcel-office-sync update` as usual, and no setting changes. The first update reads some CSV files again (see
+  `Repaired`), and nothing else.
 - The first update writes the file with the people of your chats. The file for the meetings fills up from then on, when a meeting is
   new or changes.
 - What went to `_archive/` before because of a list that was not whole stays there. When a day of a chat, a task, a card of a plan,
@@ -58,6 +59,17 @@ keeps the addresses of the people in your chats and meetings, since two people c
 - The screen and the report do not say any more that somebody had written in a note when the tool cannot know it.
 - A section of a notebook and a list of a site that Microsoft refuses are named with what was refused: "its pages could not be listed"
   and "its columns or rows could not be read". Until now only the words of Microsoft stood there.
+- **A CSV file with `;` or a tab between its cells has the right columns in its note.** In many countries Excel writes such a file.
+  Until now each comma in a number cut the cell: `North;1,50` became `North;1` and `50`. The first update finds these notes in your copy and
+  reads their files again, one time. The other files of the same meeting or group conversation are read again with them. The screen says
+  "copied before, lacked a part of its text or could not be read well". It is not told as news, and a note in which you wrote is copied to `_archive/` first. A
+  file that does not come keeps its note. The screen names it one time, and the next runs ask for it again. Did you take numbers from such
+  a note before? Compare them with the file.
+- A text file inside a zip, a `.msg` or an attached mail has the right accents, also when it is in UTF-16 or Windows-1252. This is true for files that are
+  copied from now on.
+- A PDF with scanned pages takes less memory: for 20 pages, one of ours took 455 to 468 MB and not 532 to 695 MB.
+- An update that repairs an old note makes no copy of it when nobody wrote in it. 0.4.0 made one and said that
+  somebody had written there.
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 - A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.
   Until now it got a second folder, and both were kept up to date. When you have two already, both stay.
@@ -72,14 +84,14 @@ The limits of 0.4.0 are still there, except these:
 - A file or a list called `_index` or `_board` is no problem. We looked again: such a file with no ending is not copied at all, since
   the tool does not know its type, and the note of such a list gets a copy like any other.
 
-Three that stay, and that you can meet:
+Those that stay, and that you can meet:
 
 - An old Word file (`.doc`) with a password, which 0.3.0 read, has a note full of unreadable signs. In a library the note stays so
   until the file changes. From a mail it stays for good: do not use it.
-- **A CSV file with `;` between its cells has no right columns in its note.** All cells are in one column, or they are cut at each
-  comma, also inside a number such as `1,50`. Do not take numbers from such a note: open the original.
-- A text file inside a zip, a `.msg` or an attached mail can have wrong accents. This and the CSV file are repaired in the library
-  `@ask-marcel/office-read` after its version 1.2.0. This version still has 1.2.0 in it.
+- A CSV file with `;` can still be cut at its commas: when its rows do not all have the same number of cells, or when it is so large that
+  only the wrong table fits into a note (50,000 cells). When you see a `;` inside the cells of a note, open the file.
+- A note from before with wrong accents, of a text file inside a zip, a `.msg` or an attached mail, stays so until its mail or its file is
+  read again.
 
 New ones:
 
