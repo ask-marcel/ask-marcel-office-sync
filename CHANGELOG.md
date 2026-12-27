@@ -43,6 +43,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A section of a notebook and a list of a site that Microsoft refuses are named with what was refused: "its pages could not be listed"
   and "its columns or rows could not be read". Until now only the words of Microsoft stood there.
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
+- A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.
+  Until now it got a second folder, and both were kept up to date. When you have two already, both stay.
 
 ## 0.4.0 (2026-12-27)
 
