@@ -16,7 +16,7 @@ import type { SourceRun } from './sync-site.ts';
 type Refused = Result<never, StepError & { readonly kind: 'permanent' }>;
 const unasked = async (): Promise<Refused> => err({ kind: 'permanent', step: 'asked', cause: 'permanent', message: 'not a source of this run' });
 
-const LINE = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-25/.';
+const LINE = '1 note was written again, and somebody may have written in the old one. A copy of it, as it was, is in _archive/2026-12-25/.';
 const PLAN = { id: 'x', title: 'Offsite', groupId: 'g1' };
 const KINDS = ['site', 'mailbox', 'group', 'calendar', 'chats', 'plan'] as const;
 const UPDATE: RunSyncInput = { command: 'update', driveIds: [], maxBytes: 1, concurrency: 1, dryRun: false };

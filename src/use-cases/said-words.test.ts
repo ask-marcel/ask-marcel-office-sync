@@ -53,7 +53,9 @@ describe('what a source says of its ordinary writes', () => {
     const done = await after(said, ['kb/_archive/2026-09-10/c.md']);
     const line = done.ok ? done.value.remark : '';
 
-    expect(line).toMatch(/^1 note in which somebody had written .* 1 note was not as the last run had recorded it.* 1 note was copied to _archive\/2026-09-10\/ before/);
+    expect(line).toMatch(
+      /^1 note was written again, and somebody may have written in the old one\. .* 1 note was not as the last run had recorded it.* 1 note was copied to _archive\/2026-09-10\/ before/
+    );
     expect(done.ok ? done.value.notes.putAside : '').toBe(line ?? 'none');
   });
 
