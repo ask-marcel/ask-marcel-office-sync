@@ -68,8 +68,6 @@ keeps the addresses of the people in your chats and meetings, since two people c
 - A text file inside a zip, a `.msg` or an attached mail has the right accents, also when it is in UTF-16 or Windows-1252. This is true for files that are
   copied from now on.
 - A PDF with scanned pages takes less memory: for 20 pages, one of ours took 455 to 468 MB and not 532 to 695 MB.
-- An update that repairs an old note makes no copy of it when nobody wrote in it. 0.4.0 made one and said that
-  somebody had written there.
 - A message of yours in a chat is known as yours also when Teams writes your id with capital letters.
 - A site, a group, a team, a notebook or a To Do list that got another name at Microsoft and that you choose again stays in its folder.
   Until now it got a second folder, and both were kept up to date. When you have two already, both stay.
