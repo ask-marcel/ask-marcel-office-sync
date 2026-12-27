@@ -14,6 +14,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 - When Microsoft gives the same page of a list two times, the source is named as failed and the run ends with exit code 3. Until now
   the run took the part as the full list and said nothing.
+- The sentence of a repair on the screen and in the report has new words: "1 note was written again, and somebody may have written in the
+  old one" (it was "1 note in which somebody had written was written again").
+
+### New
+
+- **The addresses of the people in your chats.** `Chats/_meta/people.jsonl` has one line for each chat in the copy, with the name and
+  the address of each person. The notes stay as they are, and no extra call to Microsoft is made. The chats of an older copy come
+  with the first `update`.
 
 ### Repaired
 
@@ -26,8 +34,6 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A word that somebody writes behind `team_id:` in a post of a Teams channel does not make `update` fail any more. The channel stays
   with the team that has it in Microsoft 365, and one other post with the right id is enough too. It can still happen when the team
   is deleted, or gives no access any more, and the word is in each post of the channel.
-- The sentence of a repair on the screen and in the report has new words: "1 note was written again, and somebody may have written in the
-  old one" (it was "1 note in which somebody had written was written again").
 - The screen and the report do not say any more that somebody had written in a note when the tool cannot know it.
 - A section of a notebook and a list of a site that Microsoft refuses are named with what was refused: "its pages could not be listed"
   and "its columns or rows could not be read". Until now only the words of Microsoft stood there.
