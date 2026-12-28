@@ -13,6 +13,7 @@ export type PickerView = {
   readonly summary: (name: string, summary: RunSummary, dryRun: boolean) => string;
   // How long one source took, for a caller to read by its start. No name for a source that failed.
   readonly sourceSeconds: (seconds: number, kind: SourceKind, name: string | undefined) => string;
+  readonly dayReads: (read: number, untold: number) => string;
   // Said until everything that was chosen is in the copy, with the names of what is missing.
   readonly notComplete: (names: ReadonlyArray<string>) => string;
   // Said under the picker when Microsoft refused one of its lists.

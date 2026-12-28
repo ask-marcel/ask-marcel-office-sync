@@ -156,6 +156,9 @@ export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): str
 export const renderSourceSeconds = (seconds: number, kind: string, name: string | undefined): string =>
   ['seconds:', seconds.toFixed(1), kind, ...(name === undefined ? [] : [name])].join(' ');
 
+// Numbers alone, over all plans: how often a card did not tell of a change is what says whether one read a day is enough.
+export const renderDayReads = (read: number, untold: number): string => `cards: ${read} read again for the day, ${untold} with a change that the card did not show`;
+
 // What a log needs to say where the time of a run went: the moment of each start, wait and stop, with the
 // kind of the source and nothing it holds.
 export const renderSourceStart = (at: string, kind: string): string => `start: ${at} ${kind}`;
