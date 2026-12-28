@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import { contentCode } from '../domain/note-texts.ts';
+import type { Content } from '../domain/note-texts.ts';
 import { newNoteLine } from '../domain/new-notes.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import { createNewNotes } from './new-notes.ts';
 import type { NewNotesDeps } from './new-notes.ts';
 import type { Files } from './ports/files.ts';
@@ -18,20 +20,33 @@ const OLD = 'kb/People/Old.md';
 const TODAY = '2026-09-10';
 const EMPTY = { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
 const WHOLE: SourceRun = { id: 'people', kind: 'people', source: 'People', summary: EMPTY, notes: { skipped: [], failed: [], givenUp: [], archived: [] } };
-const LINE = newNoteLine({ path: 'People/Old.md', code: contentCode('old'), day: TODAY });
+const lineOf = (path: string, content: Content): string => newNoteLine({ path, code: contentCode(content), day: TODAY });
+const LINE = lineOf('People/Old.md', 'old');
+const OTHERS = lineOf('Mailbox/a.md', 'old') + lineOf('Mailbox/b.md', 'old');
+const UNSAVED: LoggerFake['calls'] = [{ level: 'warn', event: 'new-notes.unsaved', meta: { cause: 'write-failed' } }];
 
-type World = { readonly disk?: FilesFake; readonly run?: Partial<SourceRun>; readonly record?: string; readonly deps?: Partial<NewNotesDeps> };
+type World = {
+  readonly disk?: FilesFake;
+  readonly run?: Partial<SourceRun>;
+  readonly record?: string;
+  readonly deps?: Partial<NewNotesDeps>;
+  readonly layer?: Partial<Files>;
+  readonly refused?: (files: Files) => Promise<unknown>;
+};
 
 type Done = {
   readonly disk: FilesFake;
   readonly log: ReadonlyArray<string>;
   readonly own: ReadonlyArray<string>;
   readonly done: Result<SourceRun, StepError>;
-  readonly warned: ReadonlyArray<string>;
+  readonly warned: LoggerFake['calls'];
 };
 
 // One source that does this work with the files and then saves its record.
-const run = async (work: (files: Files) => Promise<unknown>, { disk = createFilesFake(), run: result = {}, record = '{}', deps = {} }: World = {}): Promise<Done> => {
+const run = async (
+  work: (files: Files) => Promise<unknown>,
+  { disk = createFilesFake(), run: result = {}, record = '{}', deps = {}, layer = {}, refused }: World = {}
+): Promise<Done> => {
   const log: string[] = [];
   const own: string[] = [];
   const logger = createLoggerFake();
@@ -68,10 +83,12 @@ const run = async (work: (files: Files) => Promise<unknown>, { disk = createFile
   const files = notes.over(notes.under(logged));
   const done = await notes.after(async () => {
     await work(files);
+    // What the disk refuses, under the same look.
+    await refused?.(notes.over({ ...logged, ...layer }));
     await files.writeText(STATE, record);
     return ok({ ...WHOLE, ...result });
   })({ dryRun: false });
-  return { disk, log, own, done, warned: logger.calls.map(({ event }) => event) };
+  return { disk, log, own, done, warned: logger.calls };
 };
 
 const nothing = async (): Promise<void> => undefined;
@@ -123,7 +140,7 @@ describe('a new note', () => {
       deps: { append: async (path) => err({ kind: 'write-failed', path, message: 'full' }) },
     });
     expect(disk.written.get('kb/People/Ben.md')).toBe('Ben');
-    expect(warned).toEqual(['new-notes.unsaved']);
+    expect(warned).toEqual(UNSAVED);
   });
 
   it('has no line outside of the run of a source, as with a get', async () => {
@@ -137,7 +154,77 @@ describe('a new note', () => {
   });
 });
 
+describe('a source with no line', () => {
+  it('ends as it did, and the list is not touched', async () => {
+    const { done, log } = await run(nothing);
+    expect(done).toEqual(ok(WHOLE));
+    expect(log).toEqual([`write ${STATE}`]);
+  });
+
+  it('ends as it did when the line is of another source, which waits with all its lines', async () => {
+    const disk = createFilesFake({ texts: { [LIST]: OTHERS, 'kb/Mailbox/a.md': 'old', 'kb/Mailbox/b.md': 'old' } });
+    const { done, log } = await run(nothing, { disk });
+    expect(done).toEqual(ok(WHOLE));
+    expect(disk.written.get(LIST)).toBe(OTHERS);
+    expect(log).toEqual([`write ${STATE}`]);
+  });
+});
+
 describe('a line of an earlier run', () => {
+  it('goes, and those of the other sources stay as they are', async () => {
+    const { disk } = await run(nothing, { disk: withOld(LINE + OTHERS) });
+    expect(disk.written.get(LIST)).toBe(OTHERS);
+  });
+
+  it('is judged in each of the folders whose record the source saved', async () => {
+    const disk = withOld(LINE + lineOf('Planner/Move/Book.md', 'old'));
+    disk.written.set('kb/Planner/Move/Book.md', 'old');
+    const done = await run(async (files) => files.writeText('kb/Planner/Move/.sync-state.json', '{}'), { disk });
+    expect(remarkOf(done)).toContain('2 files that');
+  });
+
+  it('tells of the bytes of a file too', async () => {
+    const bytes = new Uint8Array([1, 2]);
+    const disk = createFilesFake({ texts: { [LIST]: lineOf('People/a.docx', bytes) } });
+    disk.binary.set('kb/People/a.docx', bytes);
+    expect(remarkOf(await run(nothing, { disk }))).toContain('Moved to kb/_archive/: kb/People/a.docx.');
+  });
+
+  it('does not stand for another note with the same text', async () => {
+    const disk = withOld(LINE + lineOf('People/Other.md', 'mine'));
+    disk.written.set(OLD, 'mine');
+    expect(remarkOf(await run(nothing, { disk }))).toContain('Still in place: kb/People/Old.md.');
+  });
+
+  it('has a second line beside it when the next run writes the note again', async () => {
+    const { disk } = await run(async (files) => files.writeText(OLD, 'older'), { disk: withOld(), run: { summary: { ...EMPTY, failed: 1 } } });
+    expect(disk.written.get(LIST)).toBe(LINE + lineOf('People/Old.md', 'older'));
+  });
+
+  it('counts still when the run could not write or move the file there', async () => {
+    const refuse = async (path: string): ReturnType<Files['writeText']> => err({ kind: 'write-failed', path, message: 'full' });
+    const works: ReadonlyArray<(files: Files) => Promise<unknown>> = [
+      async (files) => files.writeText(OLD, 'x'),
+      async (files) => files.writeBytes(OLD, new Uint8Array([1])),
+      async (files) => files.move('kb/People/New.md', OLD),
+    ];
+    for (const refused of works) {
+      const done = await run(nothing, { disk: withOld(), layer: { writeText: refuse, writeBytes: refuse, move: refuse }, refused });
+      expect(remarkOf(done)).toContain('Moved to');
+    }
+  });
+
+  it('goes when the run asked for the same bytes', async () => {
+    const disk = createFilesFake({ texts: { [LIST]: lineOf('People/a.docx', 'x') } });
+    const { done } = await run(async (files) => files.writeBytes('kb/People/a.docx', new Uint8Array([1])), { disk });
+    expect(done).toEqual(ok(WHOLE));
+  });
+
+  it('is said when the disk does not let the list go', async () => {
+    const { warned } = await run(nothing, { disk: withOld(), deps: { remove: async (path) => err({ kind: 'write-failed', path, message: 'busy' }) } });
+    expect(warned).toEqual(UNSAVED);
+  });
+
   it('sends its note to the archive, as a text of the tool', async () => {
     const done = await run(nothing, { disk: withOld() });
     expect(remarkOf(done)).toContain('Moved to kb/_archive/: kb/People/Old.md.');
@@ -174,6 +261,8 @@ describe('a line of an earlier run', () => {
     ['an item failed', { summary: { ...EMPTY, failed: 1 } }],
     ['an item waits', { summary: { ...EMPTY, queued: 1 } }],
     ['a refusal was named', { notes: { ...WHOLE.notes, failed: [{ path: 'a', reason: 'b' }] } }],
+    ['a part of the source was refused', { refusedParts: [{ id: 'a', message: 'b' }] }],
+    ['a list was refused', { unlisted: { step: 'a', cause: 'b', message: 'c' } }],
     ['an item was given up', { notes: { ...WHOLE.notes, givenUp: [{ path: 'a', reason: 'b' }] } }],
   ];
   for (const [name, part] of parts) {
@@ -211,7 +300,10 @@ describe('a line of an earlier run', () => {
       ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
     });
     await notes.after(async () => err({ step: 'a', cause: 'b', message: 'c' }))({ dryRun: false });
-    await notes.after(async () => ok(WHOLE))({ dryRun: true });
+    await notes.after(async () => {
+      await notes.over({ ...disk, writeText: async () => ok(undefined) }).writeText(STATE, '{}');
+      return ok(WHOLE);
+    })({ dryRun: true });
     expect(disk.writeLog).toStrictEqual([]);
   });
 
