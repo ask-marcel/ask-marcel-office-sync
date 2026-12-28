@@ -29,9 +29,8 @@ const onDisk = (files: FilesFake): Record<string, string> => Object.fromEntries(
 
 // The same, each record by what it says. A run that is killed between a state and its cursor file costs the next sync a whole
 // read of the source, and one before it saved the record of its texts a spare copy of a page, with a prune as without one. So
-// neither of these files counts here. The page of one chat or channel can keep the line of a deleted note until something of it
-// changes, with a prune as before.
-const NOT_COUNTED = /\/\.(?:sync-cursor|note-texts)\.json$|^kb\/(?:Chats\/Budget|Teams\/Leads\/General)\/_index\.md$/;
+// neither of these files counts here.
+const NOT_COUNTED = /\/\.(?:sync-cursor|note-texts)\.json$/;
 
 const contents = (files: FilesFake): Record<string, unknown> =>
   Object.fromEntries(
