@@ -338,5 +338,5 @@ export const createSyncLists =
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, sourceLabel({ kind: 'lists', name: input.site.name }), done.summary, notes);
-    return ok(withComplete(runOf(input.site, done.summary, notes), unread.length === 0, done.state.retry));
+    return ok(withComplete(runOf(input.site, done.summary, notes), true, done.state.retry));
   };
