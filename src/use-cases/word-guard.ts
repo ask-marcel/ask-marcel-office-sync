@@ -1,4 +1,5 @@
 import { isDrawnPage } from '../domain/drawn-pages.ts';
+import { KEPT_MOVES_FILE } from '../domain/kept-moves.ts';
 import { NOTE_TEXTS_FILE, contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
@@ -77,6 +78,7 @@ const OWN_FILES: ReadonlySet<string> = new Set([
   '.sync.lock',
   '.chosen-sources.json',
   NOTE_TEXTS_FILE,
+  KEPT_MOVES_FILE,
 ]);
 
 const isFileGuarded = (kbRoot: string, path: string): boolean =>

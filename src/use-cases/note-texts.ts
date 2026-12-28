@@ -1,4 +1,4 @@
-import { NOTE_TEXTS_FILE, contentCode, parseNoteTexts, parseToldTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
+import { DOUBTED, NOTE_TEXTS_FILE, contentCode, hasGap, parseNoteTexts, parseToldTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
 import type { Content, NotePlace } from '../domain/note-texts.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -12,7 +12,7 @@ export type Whose = 'own' | 'changed' | 'unknown';
 
 export type NoteTexts = {
   readonly whose: (path: string, held: Content) => Promise<Whose>;
-  // Whether the record for this note could be read. One that the disk did not give says nothing, also not of a note that it names.
+  // Whether the record for this note can be trusted to name each note that it ever named: the disk gave it, and it was never damaged.
   readonly isRead: (path: string) => Promise<boolean>;
   // Only for a text of this tool that holds no word of a person: such a note is written over with no copy.
   readonly wrote: (path: string, written: Content) => Promise<void>;
@@ -49,6 +49,7 @@ type Held = {
   readonly gone: Set<string>;
   // The disk did not give the record. It is not written over in this run: the next one can read it again.
   readonly isRefused: boolean;
+  readonly isGap: boolean;
   isNew: boolean;
   savedAt: number;
 };
@@ -75,6 +76,7 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
       told: new Map(text.ok ? parseToldTexts(text.value) : []),
       gone: new Set(),
       isRefused,
+      isGap: text.ok && hasGap(text.value),
       isNew: false,
       savedAt: now(),
     };
@@ -95,7 +97,7 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
     if (!record.isNew || record.isRefused || (await isNeedless(record))) return;
     record.isNew = false;
     record.savedAt = now();
-    const written = await files.writeText(record.path, serializeNoteTexts(record.texts, record.told));
+    const written = await files.writeText(record.path, serializeNoteTexts(record.texts, record.told, record.isGap));
     if (written.ok) return;
     record.isNew = true;
     logger.warn('note-texts.unsaved', {
@@ -116,6 +118,9 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
   };
   const isAside = (path: string): boolean => path.startsWith(`${kbRoot}/${ARCHIVE}/`);
   const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && (withArchive || !isAside(path));
+  const isTrusted = (record: Held): boolean => !record.isRefused && !record.isGap;
+  // What the record of a note says of a copy of it. A note that a damaged record does not name goes on as doubted.
+  const codeFor = ({ record, note }: { readonly record: Held; readonly note: string }): string | undefined => record.texts.get(note) ?? (isTrusted(record) ? undefined : DOUBTED);
   const removed = async (path: string): Promise<void> => {
     if (!isKept(path)) return;
     const { record, note } = await at(path);
@@ -128,11 +133,11 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
       if (last === undefined) return 'unknown';
       return last === contentCode(held) ? 'own' : 'changed';
     },
-    isRead: async (path) => !(await at(path)).record.isRefused,
+    isRead: async (path) => isTrusted((await at(path)).record),
     wrote: async (path, written) => put(path, contentCode(written)),
     moved: async (from, to) => {
       const before = isKept(from) ? await at(from) : undefined;
-      const own = before?.record.texts.get(before.note);
+      const own = before && (isAside(to) ? codeFor(before) : before.record.texts.get(before.note));
       await removed(from);
       if (!isKept(to)) return;
       if (own !== undefined) return put(to, own);
@@ -142,8 +147,7 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
     removed,
     copied: async (path, copy) => {
       if (!isKept(copy)) return;
-      const { record, note } = await at(path);
-      const last = record.texts.get(note);
+      const last = codeFor(await at(path));
       if (last !== undefined) await put(copy, last);
     },
     isTold: async (path, held) => {

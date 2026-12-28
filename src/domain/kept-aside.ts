@@ -4,6 +4,8 @@ import { compareText } from './utilities/compare-text.ts';
 // them. Its name is no day, so no prune looks at it.
 export const KEPT_FOLDER = 'kept';
 
+export const ARCHIVE_FOLDER = '_archive';
+
 // A page for the person who finds the folder.
 export const KEPT_PAGE = '_about.md';
 
@@ -23,6 +25,11 @@ export type ArchivePlace = { readonly folder: string; readonly path: string };
 export const archivePlaceOf = (path: string): ArchivePlace | undefined => {
   const [archive, folder = '', ...rest] = path.split('/');
   return archive === '_archive' && DAY.test(folder) && rest.length > 0 ? { folder, path: rest.join('/') } : undefined;
+};
+
+export const isInKept = (path: string): boolean => {
+  const [archive, folder = ''] = path.split('/');
+  return archive === ARCHIVE_FOLDER && KEPT.test(folder);
 };
 
 const newer = (folder: string, than: string): boolean => {
