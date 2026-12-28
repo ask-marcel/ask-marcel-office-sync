@@ -3,7 +3,7 @@ import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts
 import { labelsOf, taskFingerprint } from '../domain/planner.ts';
 import type { LabelNames, PlanTask, TaskDetails } from '../domain/planner.ts';
 import { UNREAD, isGivenUp, isLeftAlone, lastAsked } from '../domain/retry-ledger.ts';
-import type { Attempts, Unread } from '../domain/retry-ledger.ts';
+import type { Attempt, Attempts, Unread } from '../domain/retry-ledger.ts';
 import { isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import type { LastTries } from './last-tries.ts';
 import { tried } from './last-tries.ts';
@@ -42,24 +42,29 @@ export const unreadTasks = (reads: ReadonlyArray<TaskRead>): ReadonlyArray<Unrea
 // Why a run asks for the details of a task: its card or its note needs them now (`owed`), or no run of this day has read them (`day`).
 export type Due = 'owed' | 'day';
 
-type Asked = { readonly state: PlanState; readonly labels: LabelNames | undefined; readonly day: string };
+type Asked = { readonly state: PlanState; readonly labels: LabelNames | undefined; readonly day: string; readonly today: string };
+
+// A note that the disk refused in three runs waits for the next day, as its write does.
+const isWaiting = (attempt: Attempt | undefined, today: string): boolean => attempt !== undefined && isLeftAlone(attempt, attempt.version, today);
 
 // A card tells of a change of its details by its own version or by what it counts of them. A change of a text alone it need not tell,
 // so each run asks for the details of a task that no run of this day has read. One that was refused has no read of this day either.
-export const dueDetails = ({ state, labels, day }: Asked, { task, file }: PlannedTask): Due | undefined => {
+export const dueDetails = ({ state, labels, day, today }: Asked, { task, file }: PlannedTask): Due | undefined => {
   const record = state.tasks[task.id];
   if (record?.seen === undefined || record.file !== file) return 'owed';
   const { seen, fingerprint } = record;
   if (!showsNoChange(seen, task)) return 'owed';
   if (labels !== undefined && taskFingerprint(task, { etag: seen.details }, labelsOf(task, labels)) !== fingerprint) return 'owed';
-  return seen.asked === day ? undefined : 'day';
+  return seen.asked === day || isWaiting(state.retry?.[task.id], today) ? undefined : 'day';
 };
 
 // How many tasks were read for the day alone, and how many of them had another text that no card told of.
+// A version whose note an earlier run could not write was counted by that run.
 export type DayReads = { readonly read: number; readonly untold: number };
 
 export const dayReadsOf = (state: PlanState, reads: ReadonlyArray<{ readonly due: Due | undefined; readonly read: TaskRead }>, labels: LabelNames): DayReads => {
-  const forDay = reads.flatMap(({ due, read }) => (due === 'day' && read.details !== undefined ? [read] : []));
+  const isTriedBefore = ({ task, details }: DetailedRead): boolean => state.retry?.[task.id]?.version === taskFingerprint(task, details, labelsOf(task, labels));
+  const forDay = reads.flatMap(({ due, read }) => (due === 'day' && read.details !== undefined && !isTriedBefore(read) ? [read] : []));
   const untold = forDay.filter(({ task, details }) => {
     const { seen, marks }: Partial<TaskRecord> = state.tasks[task.id] ?? {};
     return seen?.details !== details.etag && marks?.['content'] !== planTaskMarks(task, details, labelsOf(task, labels))['content'];

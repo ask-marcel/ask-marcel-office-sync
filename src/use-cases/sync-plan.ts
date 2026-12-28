@@ -457,7 +457,7 @@ type Reading = { readonly labels: Labels; readonly today: string; readonly state
 const readCards = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanState, placed: ReadonlyArray<PlannedTask>, reading: Reading): Promise<ReadonlyArray<Writing>> => {
   const { labels, today, statePath } = reading;
   const day = dayOf(deps);
-  const asked = { state, day, labels: namesOf(labels) };
+  const asked = { state, day, today, labels: namesOf(labels) };
   const ordered = inReadOrder(placed, state.retry).map((planned) => ({ planned, due: dueDetails(asked, planned) }));
   const toRead = ordered.filter(({ due }) => due !== undefined);
   const read = new Map<string, TaskRead>();
