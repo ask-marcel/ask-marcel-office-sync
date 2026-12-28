@@ -1,4 +1,4 @@
-import { NEW_NOTES_FILE, asCompared, isBesideOneOf, isWaitingStill, namesInRecord, newNoteLine, parseNewNotes, sourceFolderOf } from '../domain/new-notes.ts';
+import { NEW_NOTES_FILE, asCompared, asSpelled, isBesideOneOf, isWaitingStill, namesInRecord, newNoteLine, parseNewNotes, sourceFolderOf } from '../domain/new-notes.ts';
 import type { LeftNotes, NewNote } from '../domain/new-notes.ts';
 import { movedAsideLine, parseMovedAside } from '../domain/moved-aside.ts';
 import type { MovedAside } from '../domain/moved-aside.ts';
@@ -28,8 +28,9 @@ export type LeftNotesDeps = {
   readonly kbRoot: string;
 };
 
-// The source of a run, what it asked the disk for, and the folders whose record it saved.
-export type Seen = { readonly source: string; readonly touched: Set<string>; readonly folders: Set<string> };
+// The source of a run, what it asked the disk for, and the folders whose record it saved. `moved`: where this run put its
+// old files.
+export type Seen = { readonly source: string; readonly moved: Set<string>; readonly touched: Set<string>; readonly folders: Set<string> };
 
 // Whether Microsoft and the disk gave everything of the source: only when the source says so itself, and nothing that it tells says
 // otherwise. What one of them refused can come back to its place in a later run.
@@ -55,12 +56,12 @@ export const createLeftNotes = ({ disk, records, remove, move, setAside, isOwn, 
   const inKb = (path: string): string => path.slice(kbRoot.length + 1);
 
   // The names in the records of these folders. The one of a source with another name now has no record, or another source has it.
-  const namesIn = async (folders: ReadonlySet<string>, saved: ReadonlySet<string>): Promise<ReadonlySet<string> | undefined> => {
+  const namesIn = async (folders: ReadonlySet<string>, saved: ReadonlySet<string>, form = asCompared): Promise<ReadonlySet<string> | undefined> => {
     const names = new Set<string>();
     for (const folder of folders) {
       const record = await records.readText(`${kbRoot}/${folder}/${STATE_FILE_NAME}`);
       if (!record.ok && (saved.has(folder) || record.error.kind !== 'not-found')) return undefined;
-      if (record.ok) for (const name of namesInRecord(record.value, kbRoot, folder)) names.add(name);
+      if (record.ok) for (const name of namesInRecord(record.value, kbRoot, folder, form)) names.add(name);
     }
     return names;
   };
@@ -123,11 +124,12 @@ export const createLeftNotes = ({ disk, records, remove, move, setAside, isOwn, 
     return held.ok && lines.some((line) => line.path === path && line.code === contentCode(held.value));
   };
 
-  // The moves of this source are looked at also when it was not read completely: its record and the disk say all of it.
-  const settleMoves = async (text: string, { source, folders }: Seen): Promise<BroughtBack> => {
-    const moves = parseMovedAside(text).filter((line) => isWaitingStill(line, today()));
+  // The moves of this source are looked at also when it was not read completely: its record and the disk say all of it. A line that is
+  // not of this run is of one that was stopped in this source: a run that comes to here takes its own lines out.
+  const settleMoves = async (text: string, { source, folders, moved }: Seen): Promise<BroughtBack> => {
+    const moves = parseMovedAside(text).filter((line) => isWaitingStill(line, today()) && !moved.has(line.aside));
     const lines = parseNewNotes(text);
-    const bringBack = createBringBack({ disk, move, namesIn, isOfStop: async (one) => isTextOf(one, lines), kbRoot });
+    const bringBack = createBringBack({ disk, move, namesIn: async (of, saved) => namesIn(of, saved, asSpelled), isOfStop: async (one) => isTextOf(one, lines), kbRoot });
     const { back, waits } = await bringBack(
       moves.filter((line) => line.source === source),
       folders
