@@ -1266,6 +1266,7 @@ run names each item that ask-marcel-office-sync gave up on, on each run.
   365 does not answer. Thus ask-marcel-office-sync tries such a file one time a day.
 - Each other item is tried one time a day, whatever the cause. An event that is not in the calendar any more, or
   that is before the kept day, is not tried again.
+- A day here is a day in UTC, not one of your time zone. In Shanghai the next try comes with the first run after 08:00.
 - The try of a day is one question for each item, with no wait. When Microsoft 365 is busy or does not answer for
   three such items of one source in a row, the run stops these tries for that source. Each document library of a
   site counts for itself. A damaged file does not count here. The next run goes on with the items that wait longest.
