@@ -10,13 +10,27 @@ const [FIRST, SECOND] = [moveTo('2026-09-10'), moveTo('2026-09-11')];
 const heldAside = (...moves: ReadonlyArray<MovedAside>): FilesFake => createFilesFake({ texts: Object.fromEntries(moves.map(({ aside, day }) => [`kb/${aside}`, day])) });
 
 const bring = async (disk: FilesFake, moves: ReadonlyArray<MovedAside>, over: Partial<BringBackDeps> = {}): Promise<BroughtBack> =>
-  createBringBack({ disk, move: disk.move, namesIn: async () => new Set(['people/a.md']), kbRoot: 'kb', ...over })(moves, new Set(['People']));
+  createBringBack({ disk, move: disk.move, namesIn: async () => new Set(['people/a.md']), isOfStop: async () => false, kbRoot: 'kb', ...over })(moves, new Set(['People']));
 
 describe('a file that a stopped run moved under the archive', () => {
   it('is back in its place with the text of the last move, and an older copy stays', async () => {
     const disk = heldAside(FIRST, SECOND);
     expect(await bring(disk, [FIRST, SECOND])).toEqual({ back: ['People/a.md'], waits: [] });
     expect(Object.fromEntries(disk.written)).toEqual({ 'kb/People/a.md': '2026-09-11', [`kb/${FIRST.aside}`]: '2026-09-10' });
+  });
+
+  it('is not the text that a stopped run wrote there, which can be of another item, while there is another one', async () => {
+    const disk = heldAside(FIRST, SECOND);
+    const isOfStop = async ({ day }: MovedAside): Promise<boolean> => day === SECOND.day;
+    expect((await bring(disk, [FIRST, SECOND], { isOfStop })).back).toEqual(['People/a.md']);
+    expect(disk.written.get('kb/People/a.md')).toBe(FIRST.day);
+
+    expect((await bring(heldAside(SECOND), [FIRST, SECOND], { isOfStop })).back).toEqual(['People/a.md']);
+    const alone = heldAside(FIRST);
+    const fails = async (): Promise<boolean> => {
+      throw new Error('asked for a path that was moved one time');
+    };
+    expect((await bring(alone, [FIRST], { isOfStop: fails })).back).toEqual(['People/a.md']);
   });
 
   it('comes back with the files beside it', async () => {
