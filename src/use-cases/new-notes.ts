@@ -178,8 +178,6 @@ export const createNewNotes = ({ disk, records, append, remove, setAside, canHol
 
   const start = async (): Promise<Seen> => {
     const text = await disk.readText(list);
-    // A line that was cut has no end, and the next one would go on in it.
-    waiting = text.ok && text.value !== '' && !text.value.endsWith('\n') ? ['\n'] : [];
     listed = new Set((text.ok ? parseNewNotes(text.value) : []).map(({ path }) => `${kbRoot}/${path}`));
     return { touched: new Set(), folders: new Set() };
   };
