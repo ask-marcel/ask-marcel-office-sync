@@ -10,7 +10,7 @@ const [FIRST, SECOND] = [moveTo('2026-09-10'), moveTo('2026-09-11')];
 const heldAside = (...moves: ReadonlyArray<MovedAside>): FilesFake => createFilesFake({ texts: Object.fromEntries(moves.map(({ aside, day }) => [`kb/${aside}`, day])) });
 
 const bring = async (disk: FilesFake, moves: ReadonlyArray<MovedAside>, over: Partial<BringBackDeps> = {}): Promise<BroughtBack> =>
-  createBringBack({ disk, move: disk.move, namesIn: async () => new Set(['people/a.md']), isOfStop: async () => false, kbRoot: 'kb', ...over })(moves, new Set(['People']));
+  createBringBack({ disk, move: disk.move, namesIn: async () => new Set(['People/a.md']), isOfStop: async () => false, kbRoot: 'kb', ...over })(moves, new Set(['People']));
 
 describe('a file that a stopped run moved under the archive', () => {
   it('is back in its place with the text of the last move, and an older copy stays', async () => {
@@ -33,18 +33,21 @@ describe('a file that a stopped run moved under the archive', () => {
     expect((await bring(alone, [FIRST], { isOfStop: fails })).back).toEqual(['People/a.md']);
   });
 
-  it('comes back with the files beside it', async () => {
+  it('stays there when the record names only its note, or another file whose name differs only in its capitals', async () => {
     const beside = moveTo('2026-09-10', 'People/a/_attachments/x.csv');
-    expect((await bring(heldAside(FIRST, beside), [FIRST, beside])).back).toEqual(['People/a/_attachments/x.csv', 'People/a.md']);
+    expect((await bring(heldAside(FIRST, beside), [FIRST, beside])).back).toEqual(['People/a.md']);
+    for (const names of [['People/A.md'], ['People/A.md', 'People/a.md']]) {
+      expect(await bring(heldAside(FIRST), [FIRST], { namesIn: async () => new Set(names) })).toEqual({ back: [], waits: [] });
+    }
   });
 
   it('stays there when no record names it, when its place is taken, or when it is not there any more', async () => {
     const taken = heldAside(FIRST);
     taken.written.set('kb/People/a.md', 'new');
     for (const [disk, names] of [
-      [heldAside(FIRST), 'people/b.md'],
-      [taken, 'people/a.md'],
-      [createFilesFake(), 'people/a.md'],
+      [heldAside(FIRST), 'People/b.md'],
+      [taken, 'People/a.md'],
+      [createFilesFake(), 'People/a.md'],
     ] as const) {
       const before = Object.fromEntries(disk.written);
       expect(await bring(disk, [FIRST], { namesIn: async () => new Set([names]) })).toEqual({ back: [], waits: [] });

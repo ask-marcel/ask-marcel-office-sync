@@ -77,6 +77,7 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
   // The line comes first: a move with no line looks like a file that somebody deleted.
   const expectMove = async (from: string, to: string): Promise<void> => {
     if (seen === undefined || !isNewNotePath(inKb(from)) || !isAsidePath(inKb(to))) return;
+    seen.moved.add(inKb(to));
     const written = await put(movedAsideLine({ path: inKb(from), aside: inKb(to), day: today(), source: seen.source }));
     if (!written.ok) logger.warn('new-notes.unsaved', { cause: written.error.kind });
   };
@@ -90,7 +91,7 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
   const start = async (source: string): Promise<Seen> => {
     const text = await disk.readText(list);
     listed = new Set((text.ok ? parseNewNotes(text.value) : []).map(({ path }) => `${kbRoot}/${path}`));
-    return { source, touched: new Set(), folders: new Set() };
+    return { source, moved: new Set(), touched: new Set(), folders: new Set() };
   };
 
   const withLeft = (run: SourceRun, left: LeftNotes): SourceRun => {
