@@ -1,5 +1,6 @@
 import { NEW_NOTES_FILE, asCompared, isNewNotePath, leftNotesLine, newNoteLine, parseNewNotes } from '../domain/new-notes.ts';
 import type { LeftNotes } from '../domain/new-notes.ts';
+import { isAsidePath, movedAsideLine } from '../domain/moved-aside.ts';
 import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
@@ -73,6 +74,13 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
     else logger.warn('new-notes.unsaved', { cause: written.error.kind });
   };
 
+  // The line comes first: a move with no line looks like a file that somebody deleted.
+  const expectMove = async (from: string, to: string): Promise<void> => {
+    if (seen === undefined || !isNewNotePath(inKb(from)) || !isAsidePath(inKb(to))) return;
+    const written = await put(movedAsideLine({ path: inKb(from), aside: inKb(to), day: today(), source: seen.source }));
+    if (!written.ok) logger.warn('new-notes.unsaved', { cause: written.error.kind });
+  };
+
   const touch = (path: string): void => {
     if (seen === undefined) return;
     seen.touched.add(asCompared(inKb(path)));
@@ -96,6 +104,10 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
       // The line and the hidden file of the note go to the disk at the same time: one after the other took 7 % of a first copy.
       writeText: async (path, content) => writeThen(files, path, content, expect(path, content)),
       writeBytes: async (path, bytes) => writeThen(files, path, bytes, expect(path, bytes)),
+      move: async (from, to) => {
+        await expectMove(from, to);
+        return files.move(from, to);
+      },
     }),
     over: (files) => ({
       ...files,

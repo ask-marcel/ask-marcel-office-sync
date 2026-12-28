@@ -428,6 +428,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     records: withKbRoot(disk, config.kbRoot),
     append: appendSafely,
     remove: removeList,
+    move: async (from, to) => ledger.files.move(from, to),
     setAside: async (paths) => setAside({ files: ledger.files, clock, kbRoot: config.kbRoot }, paths),
     canHoldWords: words.canHoldWords,
     isOwn: texts.wrote,
