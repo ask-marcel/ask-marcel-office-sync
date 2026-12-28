@@ -101,3 +101,17 @@ describe('what a run says of the old notes that it copied', () => {
     expect([`kb/${source}/2026-09-12/_index.md`, `kb/${source}/_index.md`].map((path) => repairs.isNamed(path))).toEqual([true, false]);
   });
 });
+
+describe('an old note that a repair copied', () => {
+  it('is written down until a run has named it', async () => {
+    const added: string[] = [];
+    const repairs = createRepairs({
+      add: async (copy, cause) => {
+        added.push(`${cause} ${copy}`);
+      },
+    });
+    await repairs.copied('kb/_archive/2026-12-25/a.md');
+
+    expect([added, repairs.copies()]).toEqual([['again kb/_archive/2026-12-25/a.md'], ['kb/_archive/2026-12-25/a.md']]);
+  });
+});

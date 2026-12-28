@@ -3,6 +3,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { FOLDERS, message, run } from '../test-helpers/repair-world.ts';
 import type { World } from '../test-helpers/repair-world.ts';
+import { createSlowClock } from '../test-helpers/slow-clock.ts';
 
 const MAILBOX = { mailbox: true } as const;
 
@@ -86,6 +87,21 @@ describe('a mail whose note the disk refuses on each day', () => {
     );
 
     expect(changedNotes(files)).toEqual(FULL_COUNT('09'));
+  });
+
+  // A slow disk lets a save wait to the end of the source, and there it is refused.
+  it('is named by the next run when the last save of its source is refused', async () => {
+    const { files, note } = await madeCopy();
+    files.written.set(note, `${files.written.get(note) ?? ''}\nAsk Ben\n`);
+    const isRefused = (path: string): boolean => path === note || (path === 'kb/Mailbox/.sync-state.json' && copied(files).length > 0);
+    const shown = await run(refusing(files, isRefused), MAILBOX, { ...worldOn('09'), saveClock: createSlowClock() });
+    expect([shown.includes('Mailbox: failed at saveState'), changedNotes(files), copied(files).length]).toEqual([true, undefined, 1]);
+    const held = refusing(files, (path) => path === note);
+    await run(held, MAILBOX, worldOn('10'));
+    expect(changedNotes(files)).toEqual(FULL_COUNT('09'));
+
+    await run(held, MAILBOX, worldOn('11'));
+    expect([changedNotes(files), copied(files).length]).toEqual([undefined, 1]);
   });
 
   it('is named by the next run when the one that copied it did not end', async () => {
