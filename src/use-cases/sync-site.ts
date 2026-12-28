@@ -157,6 +157,9 @@ export type SourceRun = {
   readonly changedNotes?: ReadonlyArray<string>;
   // Why the list of the libraries or channels chosen later was not read, while the source itself was synced.
   readonly unlisted?: StepError;
+  // The source says so itself when Microsoft gave everything of it, its lists to their end. Absent, what this run did not name can
+  // be there all the same. Never shown.
+  readonly isComplete?: true;
 };
 
 export type SyncSite = (input: SyncSiteInput) => Promise<Result<SourceRun, StepError>>;

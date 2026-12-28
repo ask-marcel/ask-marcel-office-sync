@@ -18,6 +18,7 @@ import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import { withComplete } from './complete-run.ts';
 import { peekAt } from './peek-at.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
@@ -396,5 +397,5 @@ export const createSyncNotebook =
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, input.notebook.name, done.summary, notes);
-    return ok({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: done.summary, notes });
+    return ok(withComplete({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: done.summary, notes }, listing.unread.length === 0, done.state.retry));
   };
