@@ -14,6 +14,7 @@ import {
   planTaskFiles,
   planTaskMarks,
   seenDetails,
+  showsNoChange,
   serializePlanState,
   showsWrongDay,
   withTask,
@@ -398,9 +399,10 @@ const writePages = async (
   input: SyncPlanInput,
   roots: Roots,
   carried: Progressing,
-  work: ReadonlyArray<DetailedWriting>,
+  { work, isBoardOwed }: { readonly work: ReadonlyArray<DetailedWriting>; readonly isBoardOwed: boolean },
   names: Names
 ): Promise<Result<Progressing, StepError>> => {
+  if (work.length === 0 && isBoardOwed) return save(deps, input, roots, carried);
   let progressing = carried;
   for (let at = 0; at < work.length; at += input.concurrency) {
     const window = work.slice(at, at + input.concurrency);
@@ -522,16 +524,19 @@ const triedReadsOf = (state: PlanState, entries: ReadonlyArray<Writing>, names: 
   return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, before: state.retry, rows: [] };
 };
 
-const withBoard = (done: Progressing, { lack, failed: refused }: Drawn): Progressing => ({
+const withRedraw = (lack: BoardLack | undefined): BoardLack => (lack === 'unmended' ? lack : 'unwritten');
+
+const withBoard = (done: Progressing, { lack, failed: refused }: Drawn, ahead: boolean): Progressing => ({
   ...done,
   summary: { ...done.summary, failed: done.summary.failed + refused.length },
   notes: { ...done.notes, failed: [...done.notes.failed, ...refused] },
-  state: { ...done.state, board: lack },
+  state: { ...done.state, board: ahead ? (lack ?? 'ahead') : lack },
 });
 
 const boardOwed = (changed: number, state: PlanState, former: Roots | undefined): boolean => changed > 0 || state.lastRun.length === 0 || former !== undefined;
 
 type Board = {
+  readonly state: PlanState;
   readonly deps: SyncPlanDeps;
   readonly input: SyncPlanInput;
   readonly roots: Roots;
@@ -540,13 +545,26 @@ type Board = {
   readonly names: Names;
 };
 
+// Whether the board shows a card otherwise than its note, which Microsoft or the disk refused. When the card goes back to what it
+// was, or a new one is deleted, no note changes, and only this says that the board is old.
+const isAhead = (state: PlanState, entries: ReadonlyArray<Writing>): boolean =>
+  entries.some(({ read, planned }) => {
+    const record = state.tasks[read.task.id];
+    return record?.seen === undefined || record.file !== planned.file || !showsNoChange(record.seen, read.task);
+  });
+
+// Whether a board drawn now has what it lacked, although nothing in Planner changed for a note.
+const isCurable = (lack: BoardLack | undefined, areLabelsKnown: boolean, ahead: boolean): boolean => {
+  if (lack === 'ahead') return !ahead;
+  return lack === 'unwritten' || lack === 'unmended' || (lack === 'unlabelled' && areLabelsKnown);
+};
+
 // Drawn when something on it changed, when it lacks what is known now, or when it shows a person by id whose
 // name is known now. Answers with what it lacks after that. With nothing changed in Planner, the words of a person in it are
 // looked for first, as in a note that a repair writes again.
-const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: number, isOwed: boolean, lack: BoardLack | undefined): Promise<Drawn> => {
+const redrawBoard = async ({ deps, input, roots, state, entries, buckets, names }: Board, changed: number, isOwed: boolean, lack: BoardLack | undefined): Promise<Drawn> => {
   const board = `${roots.root}/${BOARD_FILE}`;
-  const curable = lack === 'unwritten' || lack === 'unmended' || (lack === 'unlabelled' && names.labels.known);
-  if (!isOwed && !curable && !(await boardShowsId(deps.files, board, names.people))) return { lack, failed: [] };
+  if (!isOwed && !isCurable(lack, names.labels.known, isAhead(state, entries)) && !(await boardShowsId(deps.files, board, names.people))) return { lack, failed: [] };
   if (changed === 0) deps.repairs?.name([board]);
   return writeBoard(deps, input, roots, entries, buckets, names);
 };
@@ -596,10 +614,14 @@ export const createSyncPlan = (given: SyncPlanDeps): SyncPlan => {
     const boardFile = `${roots.root}/${BOARD_FILE}`;
     tellRepairs(deps, names.people, [...notesToMend(state, work, names, gone.length, boardFile), ...notesToFind(state, work), ...(former === undefined ? [] : [boardFile])]);
     const lack = lackBefore(deps, roots, state);
-    // Each save on the way says that the board is behind its cards, so a run that is killed leaves it to the next one. One
-    // that a repair has to draw stays that one, since the words in it are still to be looked for.
-    const opening = triedReadsOf({ ...state, board: lack === 'unmended' ? lack : 'unwritten' }, entries, names, owing, today);
-    const written = await writePages(deps, input, roots, opening, work, names);
+    // A task whose details were refused by this run still has its card, and the board is drawn again with it; a plan that
+    // moved draws it in its new folder. A name that was refused changes nothing on it.
+    const changed = work.length + gone.length + unreadTasks(entries.map((entry) => entry.read)).length;
+    // Each save on the way says that the board is behind its cards, so a run that is killed leaves it to the next one. With
+    // no card to write, that is saved before the board. One that a repair has to draw stays that one, since the words in it are
+    // still to be looked for.
+    const opening = triedReadsOf({ ...state, board: withRedraw(lack) }, entries, names, owing, today);
+    const written = await writePages(deps, input, roots, opening, { work, isBoardOwed: changed > 0 }, names);
     deps.progress.done();
     if (!written.ok) return written;
     const held = new Set([...plan.value.tasks.map((task) => task.id), ...owedNames(plan.value.tasks, labels, people)]);
@@ -610,11 +632,8 @@ export const createSyncPlan = (given: SyncPlanDeps): SyncPlan => {
       ...folded,
       state: { ...folded.state, retry: heldAttempts(folded.state.retry, held), ages: agesOf(plan.value.tasks, planAge) },
     };
-    // A task whose details were refused by this run still has its card, and the board is drawn again with it; a plan that
-    // moved draws it in its new folder. A name that was refused changes nothing on it.
-    const changed = work.length + gone.length + unreadTasks(entries.map((entry) => entry.read)).length;
-    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, changed, boardOwed(changed, state, former), lack);
-    const finished = await finish(deps, input, roots, state, withBoard(done, board));
+    const board = await redrawBoard({ deps, input, roots, state: done.state, entries, buckets: plan.value.buckets, names }, changed, boardOwed(changed, state, former), lack);
+    const finished = await finish(deps, input, roots, state, withBoard(done, board, isAhead(done.state, entries)));
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
     return withDayReads(finished, dayReads);
   };

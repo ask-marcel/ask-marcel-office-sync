@@ -46,6 +46,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   words, for example because the disk refused its last save, no run named the copy in `_archive/`. Now the first run that gets to the
   end names it one time, on the screen and in `changed_notes` of `kb/.last-update.json`. The new file `kb/.unnamed-copies.jsonl` holds
   the names until then. This is so also after a run that was killed. When the disk refuses this list too, no run names the copy.
+- The `_board.md` of a plan could keep a card that Microsoft had refused to an update and that was deleted, or changed back, before the
+  next one. The next update draws the board again.
 
 ## 0.5.0 (2026-12-27)
 
