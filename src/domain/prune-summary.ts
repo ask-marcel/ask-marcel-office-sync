@@ -13,6 +13,10 @@ export type PrunedWords = {
   readonly stays: Tally;
   // Units that stay because no record says whether somebody wrote in them.
   readonly unknown: Tally;
+  // Units and shared pictures that stay because the record of their texts was damaged or does not read.
+  readonly unread: Tally;
+  // Files that somebody changed and that an earlier run had moved without saying so, since it was stopped.
+  readonly earlier: Tally;
   // Units and shared pictures that go although no record says it, since the person asked for that in this run.
   readonly unsure: Tally;
   // Units that stay because the disk refused to move such a file.
@@ -36,7 +40,7 @@ export type SourcePruned = {
 
 const NONE: Tally = { count: 0, bytes: 0 };
 
-export const NO_WORDS: PrunedWords = { moved: NONE, keptIn: [], stays: NONE, unknown: NONE, unsure: NONE, refused: 0 };
+export const NO_WORDS: PrunedWords = { moved: NONE, keptIn: [], stays: NONE, unknown: NONE, unsure: NONE, unread: NONE, earlier: NONE, refused: 0 };
 
 const added = (one: Tally, other: Tally): Tally => ({ count: one.count + other.count, bytes: one.bytes + other.bytes });
 
@@ -49,6 +53,8 @@ export const sumOfWords = (all: ReadonlyArray<Pick<SourcePruned, 'words'>>): Pru
       stays: added(sum.stays, words.stays),
       unknown: added(sum.unknown, words.unknown),
       unsure: added(sum.unsure, words.unsure),
+      unread: added(sum.unread, words.unread),
+      earlier: added(sum.earlier, words.earlier),
       refused: sum.refused + words.refused,
     }),
     NO_WORDS

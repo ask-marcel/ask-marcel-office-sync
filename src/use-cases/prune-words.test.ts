@@ -27,6 +27,8 @@ const asking = (standings: Readonly<Record<string, Standing>>, held = ''): Asked
       words: {
         kbRoot: 'kb',
         wouldGo: () => undefined,
+        lookAgain: () => undefined,
+        unnamed: async () => [],
         judgeAgain: async () => 'own',
         letGo: async (path) => !path.endsWith('unread.md'),
         judge: async (path) => standings[path.slice('kb/Mailbox/'.length)] ?? 'own',
@@ -61,6 +63,8 @@ describe('the old units of a source, by the words of a person in them', () => {
       stays: { count: 0, bytes: 0 },
       unknown: { count: 0, bytes: 0 },
       unsure: { count: 0, bytes: 0 },
+      unread: { count: 0, bytes: 0 },
+      earlier: { count: 0, bytes: 0 },
       refused: 0,
     });
   });
@@ -146,6 +150,8 @@ describe('the files of no unit', () => {
       stays: { count: 0, bytes: 0 },
       unknown: { count: 1, bytes: 10 },
       unsure: { count: 0, bytes: 0 },
+      unread: { count: 0, bytes: 0 },
+      earlier: { count: 0, bytes: 0 },
       refused: 0,
     });
   });

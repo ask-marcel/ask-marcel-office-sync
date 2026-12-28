@@ -137,6 +137,7 @@ import type { Placing } from '../use-cases/place-source.ts';
 import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired, wordsLine } from '../use-cases/repairs.ts';
+import { createKeptMoves } from '../use-cases/kept-moves.ts';
 import { createOwnWords, removeOwn } from '../use-cases/own-words.ts';
 import { createNoteTexts } from '../use-cases/note-texts.ts';
 import { createOldCopies } from '../use-cases/old-copies.ts';
@@ -402,7 +403,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     given(overrides.pruneDisk?.remove, () => real.removeFile),
     config.kbRoot
   );
-  const ownWords = createOwnWords({ files: disk, texts, kbRoot: config.kbRoot });
+  const moves = createKeptMoves({ files: disk, remove: removable, kbRoot: config.kbRoot });
+  const ownWords = createOwnWords({ files: disk, texts, moves, kbRoot: config.kbRoot, tree: async (folder) => pruneDisk.tree(folder) });
   // No delete goes round the look for the words of a person. The text of a deleted note leaves the record too.
   const removeWith = async (remove: RemoveFile, path: string): ReturnType<RemoveFile> => {
     const removeOne: RemoveFile = async (own) => {
@@ -882,6 +884,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     start();
     warnOfZone();
     const pruned = await pruneAlone(input);
+    if (pruned.ok && !input.dryRun) await moves.named();
     const stuck = await endTexts();
     if (!pruned.ok || stuck === 0) return pruned;
     return ok([...pruned.value, { source: 'pages', pruned: 0, kept: 0, bytes: 0, stuck, lines: [] }]);

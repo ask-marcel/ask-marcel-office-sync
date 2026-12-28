@@ -4,17 +4,30 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
+import { createPruneDiskFake } from '../test-helpers/prune-disk-fake.ts';
+import { createKeptMoves } from './kept-moves.ts';
+import type { KeptMoves } from './kept-moves.ts';
 import { createNoteTexts } from './note-texts.ts';
 import type { NoteTexts } from './note-texts.ts';
 import { createOwnWords, removeOwn } from './own-words.ts';
 import type { OwnWords } from './own-words.ts';
 import type { Files, RemoveFile } from './ports/files.ts';
+import type { PruneDisk } from './ports/prune-disk.ts';
 
 const NOTE = 'kb/Mailbox/threads/t1/a.md';
+const RECORD = 'kb/Mailbox/.note-texts.json';
 const TABLE = 'kb/Mailbox/threads/t1/_attachments/a.xlsx';
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-type Over = { readonly files: FilesFake; readonly texts: NoteTexts; readonly words: OwnWords; readonly removed: string[]; readonly remove: RemoveFile };
+type Over = {
+  readonly files: FilesFake;
+  readonly texts: NoteTexts;
+  readonly words: OwnWords;
+  readonly removed: string[];
+  readonly remove: RemoveFile;
+  readonly moves: KeptMoves;
+  readonly lists: () => number;
+};
 
 const over = async (texts: Readonly<Record<string, string>>, disk: (files: FilesFake) => Files = (files) => files): Promise<Over> => {
   const files = withFolders(createFilesFake({ texts }));
@@ -26,7 +39,13 @@ const over = async (texts: Readonly<Record<string, string>>, disk: (files: Files
     files.written.delete(path);
     return ok(undefined);
   };
-  return { files, texts: record, words: createOwnWords({ files: seen, texts: record, kbRoot: 'kb' }), removed, remove };
+  const moves = createKeptMoves({ files: seen, remove, kbRoot: 'kb' });
+  let lists = 0;
+  const tree: PruneDisk['tree'] = async (folder) => {
+    lists += 1;
+    return createPruneDiskFake(files).tree(folder);
+  };
+  return { files, texts: record, words: createOwnWords({ files: seen, tree, texts: record, moves, kbRoot: 'kb' }), removed, remove, moves, lists: () => lists };
 };
 
 describe('what a prune asks of a file before it deletes it', () => {
@@ -91,6 +110,7 @@ describe('an old copy in the archive', () => {
     files.binary.set('kb/_archive/2026-09-10/a.xlsx', bytes('1,2'));
     expect(await words.judge('kb/_archive/2026-09-10/a.xlsx')).toBe('unknown');
     files.binary.set('kb/_archive/2026-09-11/a.xlsx', bytes('1,2'));
+    words.lookAgain();
     expect(await words.judge('kb/_archive/2026-09-10/a.xlsx')).toBe('own');
   });
 });
@@ -114,7 +134,7 @@ describe('the files that a prune keeps', () => {
     }));
 
     expect((await words.keepAside([NOTE, B])).ok).toBe(false);
-    expect([...files.written]).toEqual([
+    expect([...files.written].filter(([path]) => path !== 'kb/.kept-moves.json')).toEqual([
       [B, 'mine too'],
       [NOTE, 'mine'],
     ]);
@@ -216,19 +236,35 @@ describe('a file of which nobody knows, when the person asks to delete it too', 
     expect(files.written.get(other.replace('kb/', 'kb/_archive/kept/'))).toBe('two and mine');
   });
 
-  it('stays when it does not read, or when its record does not', async () => {
-    for (const held of [NOTE, 'kb/Mailbox/.note-texts.json']) {
-      const { words } = await over({ [NOTE]: 'one' }, (files) => ({
-        ...files,
-        readText: async (path) => (path === held ? err({ kind: 'read-failed', path, message: 'held open' }) : files.readText(path)),
-      }));
-      expect(await words.letGo(NOTE)).toBe(false);
+  it('stays when it does not read', async () => {
+    const { words } = await over({ [NOTE]: 'one' }, (files) => ({ ...files, readText: async (path) => err({ kind: 'read-failed', path, message: 'held open' }) }));
+    expect(await words.letGo(NOTE)).toBe(false);
+  });
+
+  it('is not known to have no record while that record does not read', async () => {
+    const { words } = await over({ [NOTE]: 'one' }, (files) => ({
+      ...files,
+      readText: async (path) => (path === RECORD ? err({ kind: 'read-failed', path, message: 'held open' }) : files.readText(path)),
+    }));
+    expect(await words.judge(NOTE)).toBe('unread');
+  });
+
+  it('is not known to have no record when its record was damaged, also after that record was written anew', async () => {
+    for (const damaged of ['{"version":1,"texts":{"thr', '', '{"version":2,"texts":{}}', '[]', 'null', '{"version":1}']) {
+      const { files, texts, words } = await over({ [NOTE]: 'mine', [RECORD]: damaged });
+      expect(await words.judge(NOTE)).toBe('unread');
+      files.written.set('kb/Mailbox/_index.md', 'drawn');
+      await texts.wrote('kb/Mailbox/_index.md', 'drawn');
+      await texts.save();
+      const next = await over(Object.fromEntries(files.written));
+      expect([await next.words.judge(NOTE), await next.words.judge('kb/Mailbox/_index.md')]).toEqual(['unread', 'own']);
     }
   });
 
-  it('is no place on which a changed copy can count, since it can go in the same run', async () => {
-    const { texts, words } = await over({ [copyAt('2026-09-10')]: 'mine', [copyAt('2026-09-12')]: 'mine' });
-    await texts.wrote(copyAt('2026-09-10'), 'one');
-    expect([await words.judge(copyAt('2026-09-10')), await words.judge(copyAt('2026-09-10'), true)]).toEqual(['own', 'changed']);
+  it('counts as changed when it went to the archive from under a damaged record', async () => {
+    const { files, texts, words } = await over({ [NOTE]: 'mine', [RECORD]: '{' });
+    await files.move(NOTE, copyAt('2026-09-10'));
+    await texts.moved(NOTE, copyAt('2026-09-10'));
+    expect(await words.judge(copyAt('2026-09-10'))).toBe('changed');
   });
 });

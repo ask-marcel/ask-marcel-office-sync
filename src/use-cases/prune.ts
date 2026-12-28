@@ -20,6 +20,7 @@ import { notebookPrunes } from './prune-notebook.ts';
 import { teamPrunes } from './prune-team.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
 import { pruneSource } from './prune-steps.ts';
+import { unnamedMoves } from './prune-words.ts';
 import type { SourcePrune, SourcePruned } from './prune-steps.ts';
 import type { OwnWords } from './own-words.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -68,7 +69,7 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['notebook', async (deps, _input, limit) => notebookPrunes(deps, limit)],
   ['site', async (deps, _input, limit, gone) => libraryPrunes(deps, false, limit, gone)],
   ['loop', async (deps, _input, limit, gone) => libraryPrunes(deps, true, limit, gone)],
-  ['archive', async (deps, input, limit) => archivePrunes(deps, limit, input.deleteUnknown)],
+  ['archive', async (deps, _input, limit) => archivePrunes(deps, limit)],
   ['picked', async (deps) => pickedPrunes(deps)],
 ];
 
@@ -86,6 +87,7 @@ export const createPrune = (given: PruneDeps): Prune => {
     const limit = limitDay(input.days, deps.today());
     const rules = { limit, keepList: input.keepList, dryRun: input.dryRun, deleteUnknown: input.deleteUnknown, recordChanges: input.recordChanges };
     const finding = { ...deps, ...(await keptReach(deps)) };
+    deps.words?.lookAgain();
     const done: SourcePruned[] = [];
     for (const [kind, find] of FINDERS) {
       if (input.skip.includes(kind)) continue;
@@ -96,6 +98,6 @@ export const createPrune = (given: PruneDeps): Prune => {
         done.push(pruned.value);
       }
     }
-    return ok([...done, ...(await pruneLeftovers(deps, input.dryRun))]);
+    return ok([...done, ...(await unnamedMoves(deps, done)), ...(await pruneLeftovers(deps, input.dryRun))]);
   };
 };
