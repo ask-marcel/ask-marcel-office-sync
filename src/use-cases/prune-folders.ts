@@ -26,18 +26,18 @@ const noState = (name: string, root: string, units: ReadonlyArray<PruneUnit>): R
   units.length === 0 ? [] : [{ name, root, units, owed: [], commit: async () => ok(undefined), indexes: async () => undefined }];
 
 // Whether each file of a day folder can go. Only an old folder is looked at.
-const isWhole = async (words: OwnWords | undefined, unit: PruneUnit, limit: string): Promise<boolean> => {
+const isWhole = async (words: OwnWords | undefined, unit: PruneUnit, limit: string, strict: boolean): Promise<boolean> => {
   if (words === undefined || !isBefore(unit.facts.age ?? limit, limit)) return true;
-  for (const path of unit.files) if (['changed', 'unknown'].includes(await words.judge(path))) return false;
+  for (const path of unit.files) if (['changed', 'unknown'].includes(await words.judge(path, strict))) return false;
   return true;
 };
 
 // The day folders of `_archive/`. One with a copy that must stay is judged copy by copy.
-export const archivePrunes = async (deps: FolderPruneDeps, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
+export const archivePrunes = async (deps: FolderPruneDeps, limit: string, strict = false): Promise<ReadonlyArray<SourcePrune>> => {
   const root = `${deps.kbRoot}/_archive`;
   const folders = await Promise.all((await namesUnder(deps, root)).map(async (name) => ({ name, files: (await filesUnder(deps, `${root}/${name}`)).map((file) => file.path) })));
   const units: PruneUnit[] = [];
-  for (const unit of archiveUnits(deps.kbRoot, folders)) units.push(...((await isWhole(deps.words, unit, limit)) ? [unit] : copyUnits(deps.kbRoot, unit)));
+  for (const unit of archiveUnits(deps.kbRoot, folders)) units.push(...((await isWhole(deps.words, unit, limit, strict)) ? [unit] : copyUnits(deps.kbRoot, unit)));
   return noState('_archive', root, units);
 };
 

@@ -12,6 +12,8 @@ export type Whose = 'own' | 'changed' | 'unknown';
 
 export type NoteTexts = {
   readonly whose: (path: string, held: Content) => Promise<Whose>;
+  // Whether the record for this note could be read. One that the disk did not give says nothing, also not of a note that it names.
+  readonly isRead: (path: string) => Promise<boolean>;
   // Only for a text of this tool that holds no word of a person: such a note is written over with no copy.
   readonly wrote: (path: string, written: Content) => Promise<void>;
   // The text goes with the note. One that goes to the archive can come back when the write after it is refused.
@@ -126,6 +128,7 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
       if (last === undefined) return 'unknown';
       return last === contentCode(held) ? 'own' : 'changed';
     },
+    isRead: async (path) => !(await at(path)).record.isRefused,
     wrote: async (path, written) => put(path, contentCode(written)),
     moved: async (from, to) => {
       const before = isKept(from) ? await at(from) : undefined;

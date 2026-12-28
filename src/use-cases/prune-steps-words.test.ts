@@ -29,6 +29,7 @@ const trying = (units: ReadonlyArray<PruneUnit>, standings: Readonly<Record<stri
     kbRoot: 'kb',
     judge: async (path) => standings[path.slice(at('').length)] ?? 'own',
     judgeAgain: async () => 'own',
+    letGo: async () => true,
     wouldGo: () => undefined,
     keepAside: async (paths) => ok(paths.map((path) => path.replace('kb/', 'kb/_archive/kept/'))),
   };

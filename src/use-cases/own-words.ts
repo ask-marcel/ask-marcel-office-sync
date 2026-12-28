@@ -13,7 +13,11 @@ export type Standing = Whose | 'gone';
 
 export type OwnWords = {
   readonly kbRoot: string;
-  readonly judge: (path: string) => Promise<Standing>;
+  // `strict`: the prune deletes files of which nobody knows too, so a changed file does not go for a text at another place.
+  readonly judge: (path: string, strict?: boolean) => Promise<Standing>;
+  // Lets a file go of which nobody knows, with the text that it has now, since the person asked for it. Not one that does not read, and
+  // none while its record does not: that one can say that somebody changed it.
+  readonly letGo: (path: string) => Promise<boolean>;
   // The same look right before the delete. A copy that could go since its text stands at another place can still go with the same
   // text: the prune deletes that other one in the same moment only when it is of this tool.
   readonly judgeAgain: (path: string) => Promise<Standing>;
@@ -26,7 +30,7 @@ export type OwnWords = {
 export type OwnWordsDeps = {
   // The disk itself: a move here is no change that a sync has to tell of.
   readonly files: Pick<Files, 'readText' | 'readBytes' | 'writeText' | 'move' | 'exists' | 'listDirectoryNames'>;
-  readonly texts: Pick<NoteTexts, 'whose' | 'removed'>;
+  readonly texts: Pick<NoteTexts, 'whose' | 'removed' | 'isRead'>;
   readonly kbRoot: string;
 };
 
@@ -68,18 +72,25 @@ export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords
     const there = await files.exists(page);
     if (there.ok && !there.value) await files.writeText(page, keptPage());
   };
-  const judge = async (path: string): Promise<Standing> => {
+  const judge = async (path: string, strict = false): Promise<Standing> => {
     found.delete(path);
     const held = await contentAt(path);
     if (!held.ok) return held.error.kind === 'not-found' ? 'gone' : 'unknown';
     const whose = await texts.whose(path, held.value);
-    if (whose === 'own' || !(await standsElsewhere(path, held.value))) return whose;
+    if (whose === 'own' || (strict && whose === 'changed')) return whose;
+    if (!(await standsElsewhere(path, held.value))) return whose;
     found.set(path, contentCode(held.value));
     return 'own';
   };
   return {
     kbRoot,
     judge,
+    letGo: async (path) => {
+      const held = await contentAt(path);
+      if (!held.ok || !(await texts.isRead(path))) return false;
+      found.set(path, contentCode(held.value));
+      return true;
+    },
     judgeAgain: async (path) => {
       const code = found.get(path);
       if (code === undefined) return judge(path);
