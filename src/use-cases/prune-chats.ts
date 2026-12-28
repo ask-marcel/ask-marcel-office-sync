@@ -5,7 +5,6 @@ import { CHATS_SOURCE, parseChatsState, serializeChatsState } from '../domain/ch
 import type { ChatsState } from '../domain/chat-state.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { chatUnits, withoutChatDays } from '../domain/prune-chats.ts';
-import type { PruneUnit } from '../domain/prune-mail.ts';
 import { partsOf, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import { readState, saveState } from './prune-mailbox.ts';
@@ -19,12 +18,11 @@ const writePage = async (deps: SourcePruneDeps, path: string, text: string): Pro
 
 // The page of each chat that lost a day, and the page of all the chats, drawn again as the sync draws
 // them.
-const writeChatPages = async (deps: SourcePruneDeps, state: ChatsState, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
+const writeChatPages = async (deps: SourcePruneDeps, state: ChatsState, gone: ReadonlyArray<string>): Promise<void> => {
   const root = chatsRoot(deps.kbRoot);
-  const touched = new Set(pruned.map((unit) => unit.row.chatId));
-  for (const [chatId, record] of Object.entries(state.chats)) {
-    if (!touched.has(chatId)) continue;
-    await writePage(deps, `${root}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record));
+  for (const record of Object.values(state.chats)) {
+    const folder = `${root}/${record.folder}`;
+    if (gone.some((file) => file.startsWith(`${folder}/`))) await writePage(deps, `${folder}/${INDEX_FILE}`, chatIndexPage(record));
   }
   await writePage(deps, `${root}/${INDEX_FILE}`, chatsIndexPage(state, deps.timezone));
 };
@@ -47,8 +45,8 @@ export const chatsPrunes = async (deps: SourcePruneDeps, limit: string): Promise
         current = withPruneMark(withReachNoted(withoutChatDays(current, pruned), partsOf(current.chats), deps.reach), limit, owed);
         return saveState(deps.files, path, serializeChatsState(current));
       },
-      indexes: async (pruned) => {
-        await writeChatPages(deps, current, pruned);
+      indexes: async (gone) => {
+        await writeChatPages(deps, current, gone);
         const people = await redrawPeople(deps.files, `${root}/${PEOPLE_INDEX}`, (written) => chatPeople(written, [], current));
         if (!people.ok) deps.logger.warn('people.failed', { cause: people.error.kind });
       },

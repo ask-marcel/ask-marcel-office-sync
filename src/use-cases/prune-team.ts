@@ -1,7 +1,6 @@
 import { channelIndexPage } from '../domain/channel-index.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { safeSegment } from '../domain/kb-path.ts';
-import type { PruneUnit } from '../domain/prune-mail.ts';
 import { partsOf, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import { teamUnits, withoutPosts } from '../domain/prune-team.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
@@ -14,11 +13,10 @@ import type { TaskPruneDeps } from './prune-tasks.ts';
 import { TEAM_STATE_FILE } from './sync-team.ts';
 
 // The page of each channel that lost a post, drawn again from the posts left, as the sync draws it.
-const writeChannelPages = async (deps: SourcePruneDeps, root: string, state: TeamState, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
-  const touched = new Set(pruned.map((unit) => unit.row.channelId));
-  for (const [channelId, channel] of Object.entries(state.channels)) {
-    if (!touched.has(channelId)) continue;
+const writeChannelPages = async (deps: SourcePruneDeps, root: string, state: TeamState, gone: ReadonlyArray<string>): Promise<void> => {
+  for (const channel of Object.values(state.channels)) {
     const channelRoot = `${root}/${safeSegment(channel.name)}`;
+    if (!gone.some((file) => file.startsWith(`${channelRoot}/`))) continue;
     const written = await deps.files.writeText(`${channelRoot}/${INDEX_FILE}`, channelIndexPage(channel.name, channelRoot, channel, deps.timezone));
     if (!written.ok) deps.logger.warn('index.failed', { path: `${channelRoot}/${INDEX_FILE}`, cause: written.error.kind });
   }
@@ -45,7 +43,7 @@ const teamPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
         current = withPruneMark(withReachNoted(withoutPosts(current, pruned), partsOf(current.channels), deps.reach), limit, owed);
         return saveState(deps.files, path, serializeTeamState(current));
       },
-      indexes: async (pruned) => writeChannelPages(deps, root, current, pruned),
+      indexes: async (gone) => writeChannelPages(deps, root, current, gone),
     },
   ];
 };

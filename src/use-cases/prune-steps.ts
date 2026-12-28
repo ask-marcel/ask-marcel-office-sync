@@ -28,7 +28,8 @@ export type SourcePrune = {
   readonly holds?: (path: string) => boolean;
   readonly extra?: (pruned: ReadonlyArray<PruneUnit>) => ReadonlyArray<string>;
   readonly commit: (pruned: ReadonlyArray<PruneUnit>, owed: ReadonlyArray<string>) => Promise<Result<void, StepError>>;
-  readonly indexes: (pruned: ReadonlyArray<PruneUnit>) => Promise<void>;
+  // Draws the pages that list these files without them: what this prune takes away, and what a prune that was killed still owes.
+  readonly indexes: (gone: ReadonlyArray<string>) => Promise<void>;
 };
 
 export type { PruneLine, SourcePruned } from '../domain/prune-summary.ts';
@@ -131,7 +132,7 @@ export const pruneSource = async (deps: PruneStepsDeps, rules: PruneRules, sourc
   // The moved files too, although nothing is there to delete: then the next prune ends what a killed one left, the index lines too.
   const committed = await source.commit(pruned, [...files, ...mine, ...waits]);
   if (!committed.ok) return committed;
-  await source.indexes(pruned);
+  await source.indexes([...new Set([...pruned.flatMap((unit) => unit.files), ...files, ...mine])]);
   const stuck = await deleteAll(deps, source.root, files);
   const settled = await source.commit([], waits);
   return settled.ok ? ok({ ...summary, stuck }) : settled;
