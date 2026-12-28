@@ -1,5 +1,6 @@
 import { isDrawnPage } from '../domain/drawn-pages.ts';
 import { KEPT_MOVES_FILE } from '../domain/kept-moves.ts';
+import { NEW_NOTES_FILE } from '../domain/new-notes.ts';
 import { NOTE_TEXTS_FILE, contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
@@ -22,6 +23,8 @@ export type WordGuard = {
   readonly guardsFile: (path: string) => boolean;
   // Says before a write that its text has words of a person in it, taken from the old note. No record names it then.
   readonly holdsWords: (path: string) => void;
+  // Whether the next text of this note can hold words of a person.
+  readonly canHoldWords: (path: string) => boolean;
   // Lets another text take the place of `held`, the note as it is on the disk now, in two cases and no other: it is the last
   // text of this tool, or an equal copy is under the archive and stays there.
   // Without one, it makes that copy. An error when none could be made: the note must stay.
@@ -84,6 +87,7 @@ const OWN_FILES: ReadonlySet<string> = new Set([
   NOTE_TEXTS_FILE,
   KEPT_MOVES_FILE,
   UNNAMED_COPIES_FILE,
+  NEW_NOTES_FILE,
 ]);
 
 const isFileGuarded = (kbRoot: string, path: string): boolean =>
@@ -151,6 +155,7 @@ export const createWordGuard = ({ texts, copyOf, unnamed, kbRoot }: WordGuardDep
     holdsWords: (path) => {
       added.add(path);
     },
+    canHoldWords: (path) => doubted.has(path) || added.has(path),
     saw: async (path, text) => {
       if (!isGuarded(kbRoot, path)) return;
       if ((await texts.whose(path, text)) !== 'own') doubted.add(path);
