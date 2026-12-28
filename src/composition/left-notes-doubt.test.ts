@@ -58,7 +58,9 @@ describe('a note that a stopped run left', () => {
 
     expect(notesIn(disk)).toEqual(['kb/To Do/Tasks/undated/Call new.md']);
     expect(disk.written.get('kb/_archive/2026-09-12/To Do/Tasks/undated/Call.md')).toBe(text ?? '');
-    expect(shown).toContain('A stopped run had left 1 file that no item has any more. Moved to kb/_archive/: kb/To Do/Tasks/undated/Call.md.');
+    expect(shown).toContain(
+      'A run that was stopped, or a note that the disk refused, had left 1 file that no item has any more. Moved to kb/_archive/: kb/To Do/Tasks/undated/Call.md.'
+    );
     const rows = [...disk.written].filter(([path]) => path.endsWith('/changes.jsonl')).map(([, rowsOf]) => rowsOf);
     expect(rows.join('')).not.toContain('removed');
     expect((await runOn(disk, { ...CHANGED, day: '2026-09-13' }, TODO)).shown).not.toContain('stopped run');

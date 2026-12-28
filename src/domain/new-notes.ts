@@ -95,7 +95,7 @@ export type LeftNotes = { readonly moved: ReadonlyArray<string>; readonly stayed
 
 const countOf = ({ length }: ReadonlyArray<string>): string => (length === 1 ? '1 file' : `${length} files`);
 
-const leftBy = (paths: ReadonlyArray<string>): string => `A stopped run had left ${countOf(paths)} that no item has any more`;
+const leftBy = (paths: ReadonlyArray<string>): string => `A run that was stopped, or a note that the disk refused, had left ${countOf(paths)} that no item has any more`;
 
 // What a run says of the notes that a stopped run left behind. Nothing of them is news of the source.
 export const leftNotesLine = (kbRoot: string, { moved, stayed, back }: LeftNotes): string | undefined => {

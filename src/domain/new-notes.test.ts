@@ -86,14 +86,14 @@ describe('what a run says', () => {
   it('names what moved and what stayed, five names of each at most', () => {
     expect(leftNotesLine('kb', { moved: [], stayed: [], back: [] })).toBeUndefined();
     expect(leftNotesLine('kb', { moved: ['People/a.md'], stayed: [], back: [] })).toBe(
-      'A stopped run had left 1 file that no item has any more. Moved to kb/_archive/: kb/People/a.md.'
+      'A run that was stopped, or a note that the disk refused, had left 1 file that no item has any more. Moved to kb/_archive/: kb/People/a.md.'
     );
     expect(leftNotesLine('kb', { moved: [], stayed: [], back: ['People/a.md'] })).toBe(
       'A stopped run had moved 1 file to kb/_archive/ that its source still has. Back in place: kb/People/a.md.'
     );
     expect(leftNotesLine('kb', { moved: six, stayed: six.slice(0, 5), back: [] })).toBe(
-      'A stopped run had left 6 files that no item has any more. Moved to kb/_archive/: kb/People/a.md, kb/People/b.md, kb/People/c.md, kb/People/d.md, kb/People/e.md and 1 more. ' +
-        'A stopped run had left 5 files that no item has any more, and somebody may have written there. Still in place: kb/People/a.md, kb/People/b.md, kb/People/c.md, kb/People/d.md, kb/People/e.md.'
+      'A run that was stopped, or a note that the disk refused, had left 6 files that no item has any more. Moved to kb/_archive/: kb/People/a.md, kb/People/b.md, kb/People/c.md, kb/People/d.md, kb/People/e.md and 1 more. ' +
+        'A run that was stopped, or a note that the disk refused, had left 5 files that no item has any more, and somebody may have written there. Still in place: kb/People/a.md, kb/People/b.md, kb/People/c.md, kb/People/d.md, kb/People/e.md.'
     );
   });
 });
