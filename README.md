@@ -582,7 +582,8 @@ has written the file again (`"gap": true` in it), until a sync writes the note a
 
 The output counts these files and units apart, with their size, and `--dry-run` names each of them. After such a prune, by
 the command or by an update, `kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the
-folders. It stays there until another prune keeps something. `run` in it is the start of the run that kept them. When another program
+folders. It stays there until another prune keeps something. `run` in it is the start of the run that kept them. There is no `run` when
+that is the run in `last_run`. When another program
 holds a changed file open, its unit stays whole, the run ends with exit code 3, and the next prune tries again.
 Before a prune moves a changed file, it writes both paths into `kb/.kept-moves.json`. When the prune is stopped, the next one names each file that
 was moved, and counts it in `kept_notes`. Then it deletes this list.
@@ -2558,13 +2559,27 @@ yesterday (see Prune old notes).
 
 A run that is stopped by force can leave a note that no record names. When the item of that note is deleted, or gets
 another name, before the next run, no run writes over that note. So ask-marcel-office-sync writes one line into
-`kb/.new-notes.jsonl` before it makes a new note: its path and a short code of its text. The next run that gets
-everything of the source looks at these lines. A note that no record names, and that still has exactly the text of the
-tool, goes to `_archive/`. A note in which somebody may have written stays where it is. The screen names both one time.
-No change file tells such a move as a deleted item. While Microsoft refuses a part of the source, the line waits. After
-60 days the line goes and the note stays: delete it by hand. The same holds for a note that a version before this one
-left, since it wrote no such line. A library of a site, a OneDrive and a Loop workspace need no line: they save their
-list of work first.
+`kb/.new-notes.jsonl` before it makes a new note: its path, a short code of its text, the day, and its source. The next run
+that gets everything of the source looks at these lines, also when the source has another name since. A note that no record
+names, and that still has exactly the text of the tool, goes to `_archive/`. A note in which somebody may have written stays
+where it is. The screen names both one time. No change file tells such a move as a deleted item.
+
+The line waits while the source is not read completely. That is so when:
+
+- Microsoft refuses a part of the source, or an item of it waits for a next try;
+- a list ends before its end, also the list of chats when the run does not name that again;
+- the list of the threads of a group, or the lists of the members of all teams, name nothing;
+- the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again.
+
+After 60 days the line goes and the note stays: delete it by hand. In these cases a note or a file can stay too:
+
+- A file beside a note, such as an attachment, stays while its note stays or is in use.
+- When a run was stopped two times at the same note, its attachment can stay. The screen names it.
+- A note whose name differs from one in use only in capitals stays, and no line names it.
+- When a channel of a team gets another name before its first record was saved, its note stays.
+- A version before 0.6.0 wrote no such line, so what it left is not found.
+
+A library of a site, a OneDrive and a Loop workspace need no line: they save their list of work first.
 
 ### A list that Microsoft gives in part
 

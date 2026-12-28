@@ -50,9 +50,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the names until then. This is so also after a run that was killed. When the disk refuses this list too, no run names the copy.
 - The `_board.md` of a plan could keep a card that Microsoft had refused to an update and that was deleted, or changed back, before the
   next one. The next update draws the board again.
-- **A run that was stopped by force leaves no old note behind.** When its item was deleted or renamed before the next run, the note of the
-  stopped run stayed for good. It now goes to `_archive/`, and stays only when somebody may have written in it. A note that an older
-  version left is not found: delete it by hand.
+- **The note of a run that was stopped by force does not stay for good.** When its item was deleted or renamed before the next run, no run
+  looked at that note again. It now goes to `_archive/` when a run has read all of its source. In doubt it stays, and the README names
+  the cases (see `Re-running`). A note that an older version left is not found: delete it by hand.
 
 ## 0.5.0 (2026-12-27)
 
