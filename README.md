@@ -44,7 +44,7 @@ Get ask-marcel-office-sync in one of three ways:
 
 ```bash
 bun add --global ask-marcel-office-cli@3
-bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.5.0/ask-marcel-office-sync-0.5.0.tgz
+bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.6.0/ask-marcel-office-sync-0.6.0.tgz
 ask-marcel-office-auth login
 ask-marcel-office-sync --help
 ```
