@@ -1,0 +1,49 @@
+import type { MovedAside } from '../domain/moved-aside.ts';
+import { asCompared, isBesideOneOf, sourceFolderOf } from '../domain/new-notes.ts';
+import type { Files } from './ports/files.ts';
+
+export type BringBackDeps = {
+  readonly disk: Pick<Files, 'exists'>;
+  // Moves a file through all layers, so that each of them knows where it is.
+  readonly move: Files['move'];
+  // The names in the records of these folders, or nothing when one of them does not read. `saved`: the ones that this run saved.
+  readonly namesIn: (folders: ReadonlySet<string>, saved: ReadonlySet<string>) => Promise<ReadonlySet<string> | undefined>;
+  readonly kbRoot: string;
+};
+
+// `back`: the files that are in their place again. `waits`: the moves that a later run looks at again.
+export type BroughtBack = { readonly back: ReadonlyArray<string>; readonly waits: ReadonlyArray<MovedAside> };
+
+const NOTHING: BroughtBack = { back: [], waits: [] };
+
+// Looks after a source at the files that a run moved under the archive. A file that the record still names, or that belongs to a note
+// that it names, is missing when it is not at its place: the run that moved it was stopped before it saved, and the item did not change
+// since then. The last move is looked at first, since only that one holds the file as it was. A file that somebody deleted has no line.
+export const createBringBack =
+  ({ disk, move, namesIn, kbRoot }: BringBackDeps) =>
+  async (moves: ReadonlyArray<MovedAside>, saved: ReadonlySet<string>): Promise<BroughtBack> => {
+    if (moves.length === 0) return NOTHING;
+    const names = await namesIn(new Set(moves.map(({ path }) => sourceFolderOf(path))), saved);
+    if (names === undefined) return { back: [], waits: moves };
+    const isThere = async (path: string): Promise<boolean | undefined> => {
+      const there = await disk.exists(`${kbRoot}/${path}`);
+      return there.ok ? there.value : undefined;
+    };
+    // Whether the file is owed to its place. Not known when the disk does not say it.
+    const isOwed = async ({ path, aside }: MovedAside): Promise<boolean | undefined> => {
+      if (!names.has(asCompared(path)) && !isBesideOneOf(path, names)) return false;
+      const isTaken = await isThere(path);
+      if (isTaken === undefined) return undefined;
+      return isTaken ? false : isThere(aside);
+    };
+    const back: string[] = [];
+    const waits: MovedAside[] = [];
+    for (const one of moves.toReversed()) {
+      const owed = await isOwed(one);
+      if (owed === false) continue;
+      const moved = owed === true && (await move(`${kbRoot}/${one.aside}`, `${kbRoot}/${one.path}`)).ok;
+      if (moved) back.push(one.path);
+      else waits.push(one);
+    }
+    return { back, waits };
+  };
