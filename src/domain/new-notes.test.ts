@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { isBesideOneOf, isNewNotePath, isWaitingStill, leftNotesLine, namesInRecord, newNoteLine, parseNewNotes, sourceFolderOf } from './new-notes.ts';
 
 const CODE = '0123456789abcdef0123456789abcdef';
-const NOTE = { path: 'Mailbox/threads/a/budget.md', code: CODE, day: '2026-09-10' };
+const NOTE = { path: 'Mailbox/threads/a/budget.md', code: CODE, day: '2026-09-10', source: 'mailbox' };
 
 describe('the paths of the list', () => {
   it('are those of the files of an item, in each kind of source that can leave one', () => {
@@ -27,14 +27,25 @@ describe('the paths of the list', () => {
 describe('a line of the list', () => {
   it('is read as it was written', () => {
     const other = { ...NOTE, path: 'People/Zoë "Z" Roe.md' };
-    expect(newNoteLine(NOTE)).toBe(`{"path":"Mailbox/threads/a/budget.md","code":"${CODE}","day":"2026-09-10"}\n`);
+    expect(newNoteLine(NOTE)).toBe(`{"path":"Mailbox/threads/a/budget.md","code":"${CODE}","day":"2026-09-10","source":"mailbox"}\n`);
     expect(parseNewNotes(newNoteLine(NOTE) + newNoteLine(other))).toEqual([NOTE, other]);
   });
 
   it('is left out when it is cut or not whole, and the others count', () => {
     const line = newNoteLine(NOTE);
     const bad = [
-      ...[line.slice(0, -4), '', 'null', '7', '[]', '{}', JSON.stringify({ ...NOTE, path: 7 }), JSON.stringify({ ...NOTE, code: 7 }), JSON.stringify({ ...NOTE, day: 7 })],
+      ...[
+        line.slice(0, -4),
+        '',
+        'null',
+        '7',
+        '[]',
+        '{}',
+        JSON.stringify({ ...NOTE, path: 7 }),
+        JSON.stringify({ ...NOTE, code: 7 }),
+        JSON.stringify({ ...NOTE, day: 7 }),
+        JSON.stringify({ ...NOTE, source: 7 }),
+      ],
       ...[JSON.stringify({ ...NOTE, code: `${CODE}0` }), JSON.stringify({ ...NOTE, code: `x${CODE}` }), JSON.stringify({ ...NOTE, day: '2026-09-101' })],
       ...[JSON.stringify({ ...NOTE, day: 'x2026-09-10' }), JSON.stringify({ ...NOTE, path: 'Mailbox/../a.md' })],
     ];

@@ -49,7 +49,9 @@ describe('a run that was killed at any write', () => {
     it(`leaves no file of the ${source} that no item has`, async () => {
       for (const { name, from, killed, after } of CASES) {
         const kills = await killedAnywhere(from, killed, asked, async (disk, most) => {
-          const { outcome } = await runOn(disk, after, asked);
+          // The mailbox first ends the work of the run before, and reads its folders in the run after that.
+          if (source === 'mailbox') await runOn(disk, after, asked);
+          const { outcome } = await runOn(disk, { ...after, day: '2026-09-14' }, asked);
           expect({ name, most, ok: outcome.ok, ...strayIn(disk), lines: linesOf(disk) }).toEqual({ name, most, ok: true, ...NOTHING, lines: [] });
         });
         expect(kills).toBeGreaterThan(3);
@@ -61,7 +63,7 @@ describe('a run that was killed at any write', () => {
         for (const step of [2, 5, 9]) {
           const twice = withFolders(copyOf(disk));
           await runOn(twice, NEWER_TITLES, asked, killedAfter(twice, step).files).catch(() => undefined);
-          await runOn(twice, { ...GONE, day: '2026-09-14' }, asked);
+          for (const day of ['2026-09-14', '2026-09-15']) await runOn(twice, { ...GONE, day }, asked);
           expect({ most, step, ...strayIn(twice), lines: linesOf(twice) }).toEqual({ most, step, ...NOTHING, lines: [] });
         }
       });

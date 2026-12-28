@@ -30,6 +30,18 @@ const leftBy = async (asked: typeof EVERY): Promise<FilesFake> => {
   return left;
 };
 
+// Kills a run on this disk right after the note is there.
+const killedAt = async (disk: FilesFake, turn: Turn, asked: typeof EVERY = {}, note: string): Promise<void> => {
+  const isThere = (): boolean => notesIn(disk).some((path) => path.endsWith(note));
+  const before = withFolders(copyOf(disk));
+  for (let most = 1; most < 60 && !isThere(); most += 1) {
+    disk.written.clear();
+    for (const [path, text] of before.written) disk.written.set(path, text);
+    await runOn(disk, turn, asked, killedAfter(disk, most).files).catch(() => undefined);
+  }
+  expect(isThere()).toBe(true);
+};
+
 const TODO_LEFT = await leftBy(TODO);
 const MAIL_LEFT = await leftBy(MAIL);
 const fresh = (disk: FilesFake): FilesFake => withFolders(copyOf(disk));
@@ -99,6 +111,63 @@ describe('a note that a stopped run left', () => {
 
     await runOn(disk, { ...CHANGED, day: '2026-09-13' }, TEAM);
     expect(notesIn(disk)).not.toContain(plans);
+  });
+
+  it('waits when the list of chats is cut, also in the runs that do not name the cut again', async () => {
+    const disk = emptyDisk();
+    await runOn(disk, { ...FIRST, isCut: true }, ASKED['chats']);
+    const note = 'kb/Chats/Budget/2026-09-08.md';
+    await killedAt(disk, { day: '2026-09-11' }, ASKED['chats'], note);
+
+    await runOn(disk, { ...CHANGED, isCut: true }, ASKED['chats']);
+
+    expect(notesIn(disk)).toEqual([note]);
+    expect(linesOf(disk)).toHaveLength(1);
+  });
+
+  it('waits when the list of a group names no thread, with or without a thread on record', async () => {
+    const recorded = emptyDisk();
+    await runOn(recorded, { ...FIRST, isGone: true }, ASKED['group']);
+    for (const disk of [recorded, emptyDisk()]) {
+      await killedAt(disk, { day: '2026-09-11' }, ASKED['group'], '/budget.md');
+      const left = notesIn(disk);
+
+      await runOn(disk, { ...CHANGED, isListEmpty: true }, ASKED['group']);
+
+      expect(notesIn(disk)).toEqual(left);
+      expect(archivedIn(disk)).toStrictEqual([]);
+    }
+  });
+
+  it('waits while a run of the mailbox goes on with the queue of the one before, and reads no folder', async () => {
+    const disk = emptyDisk();
+    await killedAt(disk, FIRST, MAIL, '/budget.md');
+    const note = mailOf(disk, '/budget.md');
+
+    await runOn(disk, CHANGED, MAIL);
+    expect(notesIn(disk)).toContain(note);
+
+    await runOn(disk, { ...CHANGED, day: '2026-09-13' }, MAIL);
+    expect(notesIn(disk)).not.toContain(note);
+    expect(linesOf(disk)).toStrictEqual([]);
+  });
+
+  it('is found when its plan has another name since', async () => {
+    const disk = emptyDisk();
+    await runOn(disk, FIRST, ASKED['plan']);
+    await killedAt(disk, CHANGED, ASKED['plan'], 'kb/Planner/Move/To do/Book new.md');
+
+    const { shown } = await runOn(disk, { day: '2026-09-13', end: ' newer', plan: 'Office' }, { command: 'update', assumeYes: true });
+
+    expect(notesIn(disk)).toEqual(['kb/Planner/Office/To do/Book newer.md']);
+    expect(shown).toContain('Moved to kb/_archive/: kb/Planner/Move/To do/Book new.md.');
+    expect(linesOf(disk)).toStrictEqual([]);
+  });
+
+  it('is found when its source got another name before its first record was saved', async () => {
+    const disk = fresh(TODO_LEFT);
+    await runOn(disk, { ...CHANGED, list: 'Chores' }, TODO);
+    expect(notesIn(disk)).toEqual(['kb/To Do/Chores/undated/Call new.md']);
   });
 
   it('is not touched by a dry run, nor by a run of another source', async () => {
