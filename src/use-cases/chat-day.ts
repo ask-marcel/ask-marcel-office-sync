@@ -245,8 +245,8 @@ const nextOf = async ({ files, repairs }: ChatDayDeps, file: string, before: Day
 };
 
 // Where the note before went, told as a copy when somebody had written in it.
-const archivedAt = ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived: string | undefined): string | undefined => {
-  if (keepsOld && archived !== undefined) repairs?.copied(archived);
+const archivedAt = async ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived: string | undefined): Promise<string | undefined> => {
+  if (keepsOld && archived !== undefined) await repairs?.copied(archived);
   return archived;
 };
 
@@ -263,7 +263,7 @@ const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | un
   const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, next.text));
   if (refused === undefined) {
     await letGo(deps, aside);
-    return { archived: archivedAt(deps, next, aside.moved[0]?.to) };
+    return { archived: await archivedAt(deps, next, aside.moved[0]?.to) };
   }
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
   return { refused };

@@ -21,6 +21,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A change that is only in a text of a Planner task (its description, the words of a checklist item, a link) can come up to one day late.
   A new name of a person on a task can too.
 - The first update of a day can print a line that starts with `cards:`, after the `seconds:` lines.
+- `kb/.unnamed-copies.jsonl` is new. It is there only while there are copies that no run has named yet.
 
 ### New
 
@@ -41,6 +42,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 - The pages that list notes (`_index.md`, `_board.md`, `_agenda.jsonl`) could keep the line of a note that was gone, when a prune was
   stopped. The next prune takes such a line away. A line that an older version left stays until the page is drawn again.
+- **Each copy with your words is named, also when a run has to stop.** When a source stopped after it had copied a note with your
+  words, for example because the disk refused its last save, no run named the copy in `_archive/`. Now the first run that gets to the
+  end names it one time, on the screen and in `changed_notes` of `kb/.last-update.json`. The new file `kb/.unnamed-copies.jsonl` holds
+  the names until then. This is so also after a run that was killed. When the disk refuses this list too, no run names the copy.
 
 ## 0.5.0 (2026-12-27)
 

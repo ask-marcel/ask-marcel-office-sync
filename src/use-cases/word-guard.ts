@@ -4,9 +4,11 @@ import { NOTE_TEXTS_FILE, contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import { UNNAMED_COPIES_FILE } from '../domain/unnamed-copies.ts';
 import type { NoteTexts } from './note-texts.ts';
 import type { OldCopies } from './old-copies.ts';
 import type { FilesError } from './ports/files.ts';
+import type { UnnamedCopies } from './unnamed-copies.ts';
 
 // What each write does for the words of a person: a note whose text is not the last one of this tool is copied under the
 // archive before another text takes its place.
@@ -56,6 +58,8 @@ export type KeptCopies = {
 export type WordGuardDeps = {
   readonly texts: NoteTexts;
   readonly copyOf: OldCopies;
+  // Writes each copy down until a run that ends has named it.
+  readonly unnamed?: Pick<UnnamedCopies, 'add'>;
   readonly kbRoot: string;
 };
 
@@ -79,12 +83,13 @@ const OWN_FILES: ReadonlySet<string> = new Set([
   '.chosen-sources.json',
   NOTE_TEXTS_FILE,
   KEPT_MOVES_FILE,
+  UNNAMED_COPIES_FILE,
 ]);
 
 const isFileGuarded = (kbRoot: string, path: string): boolean =>
   !path.endsWith('.md') && path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/_archive/`) && !OWN_FILES.has(path.slice(path.lastIndexOf('/') + 1));
 
-export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordGuard => {
+export const createWordGuard = ({ texts, copyOf, unnamed, kbRoot }: WordGuardDeps): WordGuard => {
   // The notes that this run read and that can hold the words of a person. A text made of one can hold them too, so it is
   // never recorded as one of the tool alone.
   const doubted = new Set<string>();
@@ -104,15 +109,20 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   // The notes that went to the archive and of which no record tells, by the path that they left. One counts only when a new text
   // comes to that path: else its item is gone at the source, and nothing took its place.
   const leftFor = new Map<string, string>();
+  const made = async (copy: string, isChanged: boolean, of?: { readonly note: string; readonly held: Content }): Promise<void> => {
+    (isChanged ? changed : unknown).push(copy);
+    await unnamed?.add(copy, isChanged ? 'changed' : 'unknown', of);
+  };
   // A copy that is there and that a run named before is not named again.
   const keepOne = async (path: string, held: Content): Promise<Result<void, FilesError>> => {
     const last = ofRun.get(path);
     const whose = await texts.whose(path, held);
     if (whose === 'own' || last === contentCode(held)) return ok(undefined);
-    const made = await copyOf(path, held);
-    if (!made.ok) return made;
-    await texts.copied(path, made.value.copy);
-    if (made.value.isNew || !(await texts.isTold(path, held))) (whose === 'changed' || last !== undefined ? changed : unknown).push(made.value.copy);
+    const copied = await copyOf(path, held);
+    if (!copied.ok) return copied;
+    const { copy, isNew } = copied.value;
+    await texts.copied(path, copy);
+    if (isNew || !(await texts.isTold(path, held))) await made(copy, whose === 'changed' || last !== undefined, { note: path, held });
     return ok(undefined);
   };
   const isInArchive = (path: string): boolean => path.startsWith(`${kbRoot}/_archive/`);
@@ -121,7 +131,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     const last = ofRun.get(from);
     const whose = await texts.whose(from, held);
     if (whose === 'own' || last === contentCode(held)) return;
-    if (whose === 'changed' || last !== undefined) changed.push(to);
+    if (whose === 'changed' || last !== undefined) await made(to, true);
     else leftFor.set(from, to);
   };
   const cameBack = (copy: string): void => {
@@ -159,7 +169,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       if (written === undefined && held !== undefined) heldBack.set(path, held);
       if (written === undefined || !isOurs(path, written)) return;
       const aside = leftFor.get(path);
-      if (aside !== undefined) unknown.push(aside);
+      if (aside !== undefined) await made(aside, false);
       leftFor.delete(path);
       const isDoubted = doubted.has(path);
       mixed.delete(path);

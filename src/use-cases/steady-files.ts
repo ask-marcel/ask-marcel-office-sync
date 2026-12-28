@@ -47,7 +47,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
     const kept = await copyOf(path, old);
     // A run that was stopped between the copy and the write told nobody of a copy that is there.
     const isTold = kept.ok && !kept.value.isNew && (await words?.isTold(path, old)) === true;
-    if (kept.ok && !isTold && (kept.value.isNew || isWritten)) repairs.copied(kept.value.copy);
+    if (kept.ok && !isTold && (kept.value.isNew || isWritten)) await repairs.copied(kept.value.copy, { note: path, held: old });
     return kept.ok ? ok(undefined) : kept;
   };
   // Writes the text, and says that it is safe when a copy has the words, or when there are none. Lines that go below the
