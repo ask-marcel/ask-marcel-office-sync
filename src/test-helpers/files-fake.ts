@@ -57,7 +57,9 @@ export const createFilesFake = (seed: FilesFakeSeed = {}): FilesFake => {
       if (seed.failWriteWith) return err(seed.failWriteWith);
       if (seed.failWritesMatching !== undefined && path.includes(seed.failWritesMatching)) return err({ kind: 'write-failed', path, message: `cannot write ${path}` });
       writeLog.push(path);
-      written.set(path, content);
+      // The app deletes this list. A test with no way to delete gives an empty text in its place.
+      if (content === '' && path.endsWith('/.unnamed-copies.jsonl')) written.delete(path);
+      else written.set(path, content);
       return ok(undefined);
     },
     writeBytes: async (path, bytes) => {
