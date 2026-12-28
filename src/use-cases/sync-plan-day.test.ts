@@ -73,6 +73,12 @@ const copyWith = async (cards: ReadonlyArray<PlanTask>, seed: PlanReaderSeed = {
   return files;
 };
 
+// The disk refuses the note of one card, as Windows does while Word holds it open.
+const openInWord = (files: FilesFake, id: string): SyncPlanDeps['files'] => ({
+  ...files,
+  writeText: async (path, text) => (path === noteOf(id) ? err({ kind: 'write-failed', path, message: 'open in Word' }) : files.writeText(path, text)),
+});
+
 describe('the details of a Planner card', () => {
   it('are not read again on the same day when nothing on the card changed, and nothing is written but the state', async () => {
     const files = await copyWith([card('a'), card('b')]);
@@ -210,6 +216,29 @@ describe('the details of a Planner card', () => {
     await sync(files, { at: LATER, cards });
 
     expect(cards.filter(({ id }) => files.written.get(noteOf(id)) === 'a wrong day')).toStrictEqual([]);
+  });
+
+  it('count one time for a note that the disk refuses, which costs no call any more once it is out of tries, until the next day', async () => {
+    const files = await copyWith([card('a'), card('b')]);
+    const world = { cards: [card('a'), card('b')], texts: { a: 'a new text' } };
+    const runs: Ran[] = [];
+    for (const hour of ['06', '08', '10', '12', '14']) runs.push(await sync(files, { ...world, at: `2026-09-13T${hour}:00:00Z`, deps: { files: openInWord(files, 'a') } }));
+
+    expect(runs.map(({ run }) => run.dayReads)).toEqual([{ read: 2, untold: 1 }, undefined, undefined, undefined, undefined]);
+    expect(runs.map(({ asked }) => asked)).toEqual([['details:a', 'details:b'], ['details:a'], ['details:a'], [], []]);
+
+    const nextDay = await sync(files, { ...world, at: '2026-09-14T06:00:00Z' });
+    expect([...nextDay.asked].toSorted((left, right) => left.localeCompare(right))).toEqual(['details:a', 'details:b']);
+    expect(nextDay.run.dayReads).toEqual({ read: 1, untold: 0 });
+    expect(files.written.get(noteOf('a'))).toContain('a new text');
+  });
+
+  it('count again for a refused note when its text changed one more time', async () => {
+    const files = await copyWith([card('a')]);
+    await sync(files, { at: NEXT_DAY, cards: [card('a')], texts: { a: 'a new text' }, deps: { files: openInWord(files, 'a') } });
+    const { run } = await sync(files, { at: '2026-09-13T08:00:00Z', cards: [card('a')], texts: { a: 'a third text' } });
+    expect(run.dayReads).toEqual({ read: 1, untold: 1 });
+    expect(files.written.get(noteOf('a'))).toContain('a third text');
   });
 
   it('are counted by a dry run as before, which keeps nothing', async () => {
