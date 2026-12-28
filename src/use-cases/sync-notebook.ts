@@ -397,5 +397,5 @@ export const createSyncNotebook =
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, input.notebook.name, done.summary, notes);
-    return ok(withComplete({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: done.summary, notes }, listing.unread.length === 0, done.state.retry));
+    return ok(withComplete({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: done.summary, notes }, true, done.state.retry));
   };
