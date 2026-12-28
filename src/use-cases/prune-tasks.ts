@@ -27,13 +27,13 @@ type Kind = {
 
 // The page that lists the notes of a source, without the lines of the pruned ones. Prune makes no
 // Graph call, and these pages are drawn from what Graph says, so the lines go and the rest stays.
-const pageWithout = async (deps: SourcePruneDeps, root: string, { page, without }: Kind, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
+const pageWithout = async (deps: SourcePruneDeps, root: string, { page, without }: Kind, gone: ReadonlyArray<string>): Promise<void> => {
   const path = `${root}/${page}`;
   const text = await deps.files.readText(path);
   if (!text.ok) return;
   const kept = without(
     text.value,
-    pruned.flatMap((unit) => unit.files.map((file) => relativeTo(root, file)))
+    gone.map((file) => relativeTo(root, file))
   );
   if (kept === text.value) return;
   const written = await deps.files.writeText(path, kept);
@@ -63,7 +63,7 @@ const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializeTodoState(current));
       },
-      indexes: async (pruned) => pageWithout(deps, root, TODO, pruned),
+      indexes: async (gone) => pageWithout(deps, root, TODO, gone),
     },
   ];
 };
@@ -85,7 +85,7 @@ const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializePlanState(current));
       },
-      indexes: async (pruned) => pageWithout(deps, root, PLAN, pruned),
+      indexes: async (gone) => pageWithout(deps, root, PLAN, gone),
     },
   ];
 };

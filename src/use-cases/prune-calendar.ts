@@ -24,11 +24,12 @@ const withoutEvents = (state: CalendarState, pruned: ReadonlyArray<PruneUnit>): 
 
 // The agenda lists occurrences of the calendar, not notes of the store: the line of a pruned event
 // stays, with no note, as a sync writes an occurrence whose note the store does not hold.
-const agendaWithout = async (deps: SourcePruneDeps, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
+const agendaWithout = async (deps: SourcePruneDeps, files: ReadonlyArray<string>): Promise<void> => {
   const path = `${calendarRoot(deps.kbRoot)}/${AGENDA_FILE}`;
   const text = await deps.files.readText(path);
   if (!text.ok) return;
-  const gone = new Set<string | null>(pruned.map((unit) => unit.note));
+  // The agenda names a note from the folder of the knowledge base.
+  const gone = new Set<string | null>(files.map((file) => file.slice(deps.kbRoot.length + 1)));
   const lines = parseAgenda(text.value);
   if (!lines.some((line) => gone.has(line.note))) return;
   const kept = lines.map((line) => `${JSON.stringify({ ...line, note: gone.has(line.note) ? null : line.note })}\n`);
@@ -54,8 +55,8 @@ export const calendarPrunes = async (deps: SourcePruneDeps, limit: string): Prom
         current = withPruneMark(withReachNoted(withoutEvents(current, pruned), { [current.source.id]: current.since }, deps.reach), limit, owed);
         return saveState(deps.files, path, serializeCalendarState(current));
       },
-      indexes: async (pruned) => {
-        await agendaWithout(deps, pruned);
+      indexes: async (gone) => {
+        await agendaWithout(deps, gone);
         const people = await redrawPeople(deps.files, `${root}/${PEOPLE_INDEX}`, (written) => meetingPeople(written, [], current));
         if (!people.ok) deps.logger.warn('people.failed', { cause: people.error.kind });
       },
