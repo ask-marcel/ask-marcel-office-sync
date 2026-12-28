@@ -20,6 +20,7 @@ import type { PeopleState, PersonRecord, PlannedPerson } from '../domain/people-
 import type { Person } from '../domain/person.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import { withComplete } from './complete-run.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -309,13 +310,13 @@ const writeOrgChart = async (deps: SyncPeopleDeps, directory: ReadonlyArray<Coll
 const chartOwed = (state: PeopleState, work: { readonly write: ReadonlyArray<unknown>; readonly archive: ReadonlyArray<unknown> }, read: ReadonlyArray<Person>): boolean =>
   state.chart === 'unwritten' || work.write.length + work.archive.length > 0 || read.some((person) => state.retry?.[person.id]?.version === UNREAD);
 
-const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: PeopleState, done: Progressing): Promise<Result<SourceRun, StepError>> => {
+const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: PeopleState, done: Progressing, isAllRead: boolean): Promise<Result<SourceRun, StepError>> => {
   const saved = await save(deps, input, done);
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   const told = notes.failed.length + notes.givenUp.length === 0 ? notes : { ...notes, askAgain: PEOPLE_COMMAND };
   await writeReport(deps, input, peopleRoot(deps.kbRoot), PEOPLE_NAME, done.summary, told);
-  return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: done.summary, notes: told });
+  return ok(withComplete({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: done.summary, notes: told }, isAllRead, done.state.retry));
 };
 
 export const createSyncPeople =
@@ -368,5 +369,6 @@ export const createSyncPeople =
     // Whoever left every roster leaves the ledger too: given up on, they would be named in every report.
     const done = await stampPages(deps, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(Object.keys(listed.value))) } });
     const chart = chartOwed(state, work, read.people) ? await writeOrgChart(deps, directory, fileOf) : undefined;
-    return finish(deps, input, state, { ...done, state: { ...done.state, chart } });
+    // Rosters that name nobody are most often a permission that was lost.
+    return finish(deps, input, state, { ...done, state: { ...done.state, chart } }, read.people.length > 0 && read.unread.length === 0);
   };

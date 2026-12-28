@@ -31,6 +31,7 @@ import { sourceLabel } from '../domain/sync-state.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
 import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
+import { withComplete } from './complete-run.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
@@ -458,7 +459,7 @@ const render = async (
   const finished = await save(deps, `${root}/${GROUP_STATE_FILE}`, { ...current, since: input.since });
   if (!finished.ok) return finished;
   await writeReport(deps, input, root, labelOf(input), summary, reported);
-  return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary, notes: reported });
+  return ok(withComplete({ id: input.group.id, kind: KIND, source: labelOf(input), summary, notes: reported }, listing.length > 0, current.retry));
 };
 
 // A day given by hand before the one the threads were filed under gets the old threads again: the mark

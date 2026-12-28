@@ -9,6 +9,7 @@ import { ok } from '../domain/result.ts';
 import { isPeopleList, isShownColumn, listFingerprint } from '../domain/sharepoint-list.ts';
 import type { ListColumn, ListItem, SharePointList } from '../domain/sharepoint-list.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
+import { withComplete } from './complete-run.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { ListReader, ListReaderError } from './ports/list-reader.ts';
@@ -337,5 +338,5 @@ export const createSyncLists =
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, sourceLabel({ kind: 'lists', name: input.site.name }), done.summary, notes);
-    return ok(runOf(input.site, done.summary, notes));
+    return ok(withComplete(runOf(input.site, done.summary, notes), unread.length === 0, done.state.retry));
   };
