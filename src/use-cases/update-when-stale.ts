@@ -101,7 +101,7 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 // time of the last full update.
 // The mark of a problem file that is not whole belongs to the last full update, as its time does.
 const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten, kept, left }: Ended): Promise<string> => {
-  const stopped = [...(left?.changed ?? []), ...(left?.again ?? [])].filter((copy) => copy.endsWith('.md'));
+  const stopped = left === undefined ? [] : [...left.changed, ...left.again].filter((copy) => copy.endsWith('.md'));
   const changed = changedNotesOf(deps.kbRoot, [...new Set([...ran.flatMap(({ changedNotes = [] }) => changedNotes), ...stopped])]);
   const notes = { changed, kept: changedNotesOf(deps.kbRoot, kept) };
   if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, notes);
