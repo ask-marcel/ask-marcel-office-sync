@@ -12,6 +12,24 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
+None.
+
+## 0.6.0 (2026-12-29)
+
+A prune does not delete your own words any more. An update reads Planner with far fewer calls. And each
+copy with your words is named, also when a run had to stop.
+
+### How to update from 0.5.0
+
+- Install it and run `ask-marcel-office-sync update` as usual, and no setting changes. The first update reads the details of all
+  Planner tasks once, so it takes as long as before. The next ones are faster.
+- For notes of a copy that began with version 0.3.0, a prune cannot tell whether you wrote in them, so it leaves most of them. Look at
+  them with `ask-marcel-office-sync prune --dry-run`. `prune --delete-unknown` deletes them, and then your own words in them are gone.
+- When more than one computer uses the folder, update each of them.
+- **From 0.4.0 or 0.3.0:** first read `How to update` of the versions between. They are true for this version too.
+
+### Changes for callers
+
 - A prune can leave old notes in their place, or move them, so the limit of days is no hard limit any more (see `New`). Its
   output can have more counts at the end of a line, and `--dry-run` names each file that stays.
 - The row of a pruned note can have an `archive_path`, and one of the archive can name one copy of a day folder.
