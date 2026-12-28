@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
+import { movedAsideLine } from '../domain/moved-aside.ts';
 import { newNoteLine } from '../domain/new-notes.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -69,6 +70,10 @@ const run = async (
       log.push(`remove ${path}`);
       disk.written.delete(path);
       return ok(undefined);
+    },
+    move: async (from, to) => {
+      log.push(`move ${from}`);
+      return disk.move(from, to);
     },
     setAside: async (paths) => ({ moved: paths.map((from) => ({ from, to: `kb/_archive/${from}` })), failed: [] }),
     canHoldWords: () => false,
@@ -146,7 +151,7 @@ describe('a new note', () => {
   it('has no line outside of the run of a source, as with a get', async () => {
     const disk = createFilesFake();
     const files = createNewNotes({
-      ...{ disk, records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ disk, records: disk, remove: async () => ok(undefined), move: disk.move, setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
       ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
     });
     await files.over(files.under(disk)).writeText('kb/People/Ben.md', 'Ben');
@@ -218,7 +223,7 @@ describe('a line of an earlier run', () => {
   it('waits for a source that saved no record', async () => {
     const disk = withOld();
     const notes = createNewNotes({
-      ...{ disk, records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ disk, records: disk, remove: async () => ok(undefined), move: disk.move, setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
       ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
     });
     expect(await notes.after({ kind: 'people' }, async () => ok(WHOLE))({ dryRun: false })).toEqual(ok(WHOLE));
@@ -229,7 +234,7 @@ describe('a line of an earlier run', () => {
     const steps: string[] = [];
     const disk = withOld();
     const notes = createNewNotes({
-      ...{ records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ records: disk, remove: async () => ok(undefined), move: disk.move, setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
       ...{ isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
       disk: { ...disk, readText: async (path) => (steps.push(`read ${path}`), disk.readText(path)) },
       append: async () => {
@@ -358,10 +363,17 @@ describe('a line of an earlier run', () => {
     }
   });
 
+  it('waits when the record that this run saved is not there any more', async () => {
+    const disk = withOld();
+    const gone: NewNotesDeps['records'] = { readText: async (path) => err({ kind: 'not-found', path, message: 'gone' }) };
+    expect(remarkOf(await run(nothing, { disk, deps: { records: gone } }))).toBeUndefined();
+    expect(disk.written.get(LIST)).toBe(LINE);
+  });
+
   it('is not judged by a source that failed, or by a dry run', async () => {
     const disk = withOld();
     const notes = createNewNotes({
-      ...{ disk, records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ disk, records: disk, remove: async () => ok(undefined), move: disk.move, setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
       ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
     });
     await notes.after({ kind: 'people' }, async () => err({ step: 'a', cause: 'b', message: 'c' }))({ dryRun: false });
@@ -376,5 +388,67 @@ describe('a line of an earlier run', () => {
     const other = newNoteLine({ path: 'People/Old.md', code: contentCode('other'), day: TODAY, source: 'people' });
     expect(remarkOf(await run(nothing, { disk: withOld(LINE + other) }))).toContain('1 file that');
     expect(remarkOf(await run(nothing, { disk: withOld(other) }))).toContain('Still in place: kb/People/Old.md.');
+  });
+});
+
+describe('a file that a source moves under the archive', () => {
+  const ASIDE = 'kb/_archive/2026-09-10/People/Old.md';
+  const MOVE = movedAsideLine({ path: 'People/Old.md', aside: '_archive/2026-09-10/People/Old.md', day: TODAY, source: 'people' });
+  const THEIRS = movedAsideLine({ path: 'Mailbox/a.md', aside: '_archive/2026-09-10/Mailbox/a.md', day: TODAY, source: 'mailbox' });
+  const away = (list: string): FilesFake => createFilesFake({ texts: { [ASIDE]: 'old', [LIST]: list } });
+  const NAMED = '{"file":"Old.md"}';
+  const refuse = async (path: string): Promise<Result<never, { readonly kind: 'write-failed'; readonly path: string; readonly message: string }>> =>
+    err({ kind: 'write-failed', path, message: 'busy' });
+
+  it('has its line on the disk before it moves, and the line goes at the end', async () => {
+    const steps: string[] = [];
+    const disk = createFilesFake({ texts: { [OLD]: 'old' } });
+    const move: Files['move'] = async (from, to) => {
+      steps.push(disk.written.get(LIST) ?? '');
+      return disk.move(from, to);
+    };
+    await run(async (files) => files.move(OLD, ASIDE), { disk: { ...disk, move } });
+    expect(steps).toEqual([MOVE]);
+    expect([disk.written.get(ASIDE), disk.written.has(LIST)]).toEqual(['old', false]);
+  });
+
+  it('has no line for a move to another place, or for a file that is no note', async () => {
+    const disk = createFilesFake({ texts: { [OLD]: 'old', 'kb/People/_index.md': 'x' } });
+    const { log } = await run(async (files) => [await files.move(OLD, 'kb/People/New.md'), await files.move('kb/People/_index.md', 'kb/_archive/a/People/_index.md')], { disk });
+    expect(log.filter((one) => one.startsWith('line'))).toStrictEqual([]);
+  });
+
+  it('moves also when the line does not get to the disk, and the log says so', async () => {
+    const disk = createFilesFake({ texts: { [OLD]: 'old' } });
+    const { warned } = await run(async (files) => files.move(OLD, ASIDE), { disk, deps: { append: refuse } });
+    expect([disk.written.has(ASIDE), warned]).toEqual([true, UNSAVED]);
+  });
+
+  it('is back in its place after a run that was stopped, also when the source is not read completely, and the screen says so', async () => {
+    for (const part of [{}, { isComplete: undefined, summary: { ...EMPTY, failed: 1 } }]) {
+      const disk = away(MOVE + THEIRS);
+      const done = await run(nothing, { disk, record: NAMED, run: part });
+      expect(remarkOf(done)).toBe('A stopped run had moved 1 file to kb/_archive/ that its source still has. Back in place: kb/People/Old.md.');
+      expect([disk.written.get(OLD), disk.written.has(ASIDE), disk.written.get(LIST)]).toEqual(['old', false, THEIRS]);
+    }
+  });
+
+  it('keeps each left note of its source in its place while it cannot go back itself, and no note of another source', async () => {
+    const left = lineOf('People/New.md', 'new');
+    for (const [move, list] of [
+      [MOVE, left + MOVE],
+      [THEIRS, THEIRS],
+    ] as const) {
+      const disk = away(left + move);
+      disk.written.set('kb/People/New.md', 'new');
+      const done = await run(nothing, { disk, record: NAMED, deps: { move: refuse } });
+      expect([remarkOf(done) === undefined, disk.written.get(LIST)]).toEqual([move === MOVE, list]);
+    }
+  });
+
+  it('is not looked for after 60 days', async () => {
+    const disk = away(MOVE);
+    await run(nothing, { disk, record: NAMED, deps: { today: () => '2026-11-10' } });
+    expect([disk.written.has(OLD), disk.written.has(LIST)]).toEqual([false, false]);
   });
 });

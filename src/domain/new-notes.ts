@@ -49,7 +49,7 @@ export const parseNewNotes = (text: string): ReadonlyArray<NewNote> => text.spli
 const MOST_DAYS = 60;
 const DAY_MS = 86_400_000;
 
-export const isWaitingStill = ({ day }: NewNote, today: string): boolean => Math.abs(Date.parse(today) - Date.parse(day)) <= MOST_DAYS * DAY_MS;
+export const isWaitingStill = ({ day }: Pick<NewNote, 'day'>, today: string): boolean => Math.abs(Date.parse(today) - Date.parse(day)) <= MOST_DAYS * DAY_MS;
 
 // A disk can give a name back with other capitals or in another Unicode form.
 export const asCompared = (path: string): string => path.normalize('NFC').toLowerCase();
@@ -87,16 +87,18 @@ const named = (kbRoot: string, paths: ReadonlyArray<string>): string => {
   return paths.length > SHOWN ? `${shown.join(', ')} and ${paths.length - SHOWN} more` : shown.join(', ');
 };
 
-export type LeftNotes = { readonly moved: ReadonlyArray<string>; readonly stayed: ReadonlyArray<string> };
+// `back`: files that a stopped run had moved under the archive, and that are in their place again.
+export type LeftNotes = { readonly moved: ReadonlyArray<string>; readonly stayed: ReadonlyArray<string>; readonly back: ReadonlyArray<string> };
 
 const countOf = ({ length }: ReadonlyArray<string>): string => (length === 1 ? '1 file' : `${length} files`);
 
 const leftBy = (paths: ReadonlyArray<string>): string => `A stopped run had left ${countOf(paths)} that no item has any more`;
 
 // What a run says of the notes that a stopped run left behind. Nothing of them is news of the source.
-export const leftNotesLine = (kbRoot: string, { moved, stayed }: LeftNotes): string | undefined => {
+export const leftNotesLine = (kbRoot: string, { moved, stayed, back }: LeftNotes): string | undefined => {
   const lines: string[] = [];
   if (moved.length > 0) lines.push(`${leftBy(moved)}. Moved to ${kbRoot}/_archive/: ${named(kbRoot, moved)}.`);
   if (stayed.length > 0) lines.push(`${leftBy(stayed)}, and somebody may have written there. Still in place: ${named(kbRoot, stayed)}.`);
+  if (back.length > 0) lines.push(`A stopped run had moved ${countOf(back)} to ${kbRoot}/_archive/ that its source still has. Back in place: ${named(kbRoot, back)}.`);
   return lines.length === 0 ? undefined : lines.join(' ');
 };
