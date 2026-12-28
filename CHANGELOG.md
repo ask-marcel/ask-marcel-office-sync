@@ -19,6 +19,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   It stays until another prune moves some, and `run` in it says of which run it is.
 - `kb/.note-texts.json` names the copies in `_archive/` too. Each `.note-texts.json` that was damaged gets `"gap": true`.
 - `kb/.kept-moves.json` is new. It is there only after a prune that was stopped while it moved changed files.
+- `kb/.new-notes.jsonl` is new. It is there while a run works, after a run that was stopped, and while a source is not read completely.
 - A change that is only in a text of a Planner task (its description, the words of a checklist item, a link) can come up to one day late.
   A new name of a person on a task can too.
 - The first update of a day can print a line that starts with `cards:`, after the `seconds:` lines.
@@ -49,6 +50,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the names until then. This is so also after a run that was killed. When the disk refuses this list too, no run names the copy.
 - The `_board.md` of a plan could keep a card that Microsoft had refused to an update and that was deleted, or changed back, before the
   next one. The next update draws the board again.
+- **A run that was stopped by force leaves no old note behind.** When its item was deleted or renamed before the next run, the note of the
+  stopped run stayed for good. It now goes to `_archive/`, and stays only when somebody may have written in it. A note that an older
+  version left is not found: delete it by hand.
 
 ## 0.5.0 (2026-12-27)
 

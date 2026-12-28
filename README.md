@@ -762,6 +762,8 @@ kb/
                                     changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
+  .new-notes.jsonl                  notes that a run is making and that no record names yet (see Re-running);
+                                    it is gone after a run that got everything
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
   .kept-moves.json                  changed files that a stopped prune moved and that no run has named yet
@@ -2075,8 +2077,7 @@ When a channel is read whole and a post of the copy is not in it, ask-marcel-off
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
 If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
-If a run is stopped by force after it wrote the note of a post or of an event and before it saved its state, and
-the item is deleted before the next run, that note can stay: delete it by hand.
+If a run was stopped by force and left a note that no item has any more, see [Re-running](#re-running).
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
@@ -2553,6 +2554,16 @@ a run stops during a write, a file with a name that ends in `.~` and six charact
 the file. It can also lie in `_archive/`, with no file beside it. It can hold the
 text of a mail. You can delete this file, and a prune deletes it when its last write was before
 yesterday (see Prune old notes).
+
+A run that is stopped by force can leave a note that no record names. When the item of that note is deleted, or gets
+another name, before the next run, no run writes over that note. So ask-marcel-office-sync writes one line into
+`kb/.new-notes.jsonl` before it makes a new note: its path and a short code of its text. The next run that gets
+everything of the source looks at these lines. A note that no record names, and that still has exactly the text of the
+tool, goes to `_archive/`. A note in which somebody may have written stays where it is. The screen names both one time.
+No change file tells such a move as a deleted item. While Microsoft refuses a part of the source, the line waits. After
+60 days the line goes and the note stays: delete it by hand. The same holds for a note that a version before this one
+left, since it wrote no such line. A library of a site, a OneDrive and a Loop workspace need no line: they save their
+list of work first.
 
 ### A list that Microsoft gives in part
 
