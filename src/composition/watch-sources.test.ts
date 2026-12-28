@@ -59,6 +59,30 @@ describe('one source of a run, watched', () => {
   });
 });
 
+describe('what a source leaves, when it is saved', () => {
+  it('is of a whole source only when it ended and its last save landed', async () => {
+    const wholes: boolean[] = [];
+    const run = async (stops: boolean, isSaved: boolean, isGood: boolean): Promise<void> => {
+      const watch = createWatchSources({
+        waits: { source: async (_kind, work) => (stops ? undefined : work()) },
+        states: { during: async (work) => ({ done: await work(), saved: isSaved ? ok(undefined) : err<FilesError>({ kind: 'write-failed', path: 'a', message: 'full' }) }) },
+        started: () => undefined,
+        ended: async (isWhole) => {
+          wholes.push(isWhole);
+        },
+        stopped: () => undefined,
+      });
+      await watch('chats', async () => (isGood ? ok('read') : err<StepError>({ step: 'listChats', cause: 'permanent', message: 'no' })))(1);
+    };
+    await run(false, true, true);
+    await run(false, false, true);
+    await run(false, true, false);
+    await run(true, true, true);
+
+    expect(wholes).toEqual([true, false, false, false]);
+  });
+});
+
 describe('how long a source goes on with no good answer', () => {
   const silence = (interactive: boolean, timeout?: string): number =>
     silenceFor(readConfig({ env: { ASKMARCEL_BINARY_TIMEOUT_MS: timeout }, interactive, timezone: '', machineTimezone: 'UTC' })) / 60_000;

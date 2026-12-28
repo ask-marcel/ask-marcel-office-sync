@@ -212,6 +212,13 @@ export const pruneAlone = async (files: FilesFake, days: number, world: World): 
   await programOver(files, {}, world).runPrune(archivePrune(days));
 };
 
+// A prune of every source, with what it says on the screen.
+export const pruneAll = async (files: FilesFake, days: number, world: World): Promise<string> => {
+  const { runPrune, shown } = programOver(files, {}, world);
+  await runPrune({ days, dryRun: false, skip: [], keepFolders: [], keepList: new Set() });
+  return shown.join('\n');
+};
+
 const cardOf = (files: FilesFake, name: string): readonly [string, string] =>
   [...files.written].find(([path]) => !path.includes('/_archive/') && path.endsWith(`/${name}.md`) && !path.endsWith(`/Saved/${name}.md`)) ?? ['', ''];
 
