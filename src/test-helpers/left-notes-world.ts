@@ -36,8 +36,16 @@ export type Turn = {
   readonly end?: string;
   readonly isGone?: boolean;
   readonly isRefused?: boolean;
+  // The list of chats ends before its end, or the one of the threads names nothing.
+  readonly isCut?: boolean;
+  readonly isListEmpty?: boolean;
+  // The names of the list of tasks and of the plan.
+  readonly list?: string;
+  readonly plan?: string;
   // Another folder for the knowledge base, as a shared one has on a second computer.
   readonly kbRoot?: string;
+  // Readers in the place of those that this turn makes.
+  readonly readers?: DepOverrides;
   // What the person answers, who then chooses the source from the list.
   readonly answers?: ReadonlyArray<string>;
 };
@@ -45,7 +53,10 @@ export type Turn = {
 const REFUSED = { kind: 'permanent' as const, message: 'no answer' };
 const PAPERS = { id: 'nb-site', name: 'Papers' };
 
-const sources = ({ day, end = '', isGone = false, isRefused = false }: Turn): DepOverrides => {
+const PLAIN = { end: '', isGone: false, isRefused: false, isCut: false, isListEmpty: false, list: 'Tasks', plan: 'Move' };
+
+const sources = (turn: Turn): DepOverrides => {
+  const { day, end, isGone, isRefused, isCut, isListEmpty, list, plan } = { ...PLAIN, ...turn };
   const changed = `${day}T09:00:00Z`;
   const items = <T>(...held: ReadonlyArray<T>): ReadonlyArray<T> => (isGone ? [] : held);
   const mail = {
@@ -53,9 +64,11 @@ const sources = ({ day, end = '', isGone = false, isRefused = false }: Turn): De
     ...{ from: { name: 'Jane Doe', address: 'jane@example.com' }, to: [] },
   };
   const file = { id: 'a1', name: 'Seats.csv', contentType: '', size: 10, isInline: false };
+  // One thread of the group is always there: a list that names none is taken as a fault.
+  const always = { ...mail, id: 'm0', conversationId: 'c0', subject: 'Rooms', received: MADE, hasAttachments: false };
   const letters: MailReaderSeed = {
-    conversations: { c1: items(mail), 'g1|c1': items(mail) },
-    bodies: { [mail.id]: 'The budget is ready.' },
+    conversations: { c1: items(mail), 'g1|c1': items(mail), 'g1|c0': [always] },
+    bodies: { [mail.id]: 'The budget is ready.', m0: 'Two rooms are free.' },
     attachments: { [mail.id]: [file] },
     attachmentTexts: { a1: 'Row 1' },
     ...(isRefused ? { failCalls: { attachmentMarkdown: REFUSED, attachmentBytes: REFUSED } } : {}),
@@ -88,6 +101,10 @@ const sources = ({ day, end = '', isGone = false, isRefused = false }: Turn): De
   });
   // A chat has its day for a name, so its words are what changes.
   const talk = { id: 'm1', author: 'Jane Doe', sent: MADE, text: `Ready${end}.`, files: [], pictures: 0, webUrl: '' };
+  const chat = createChatReaderFake({
+    chats: isCut ? [] : [{ id: 'chat', kind: 'group', topic: `Budget${end}`, members: [], lastMessageAt: changed }],
+    messages: { chat: items(talk) },
+  });
   return {
     mail: createMailReaderFake({
       folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
@@ -96,10 +113,14 @@ const sources = ({ day, end = '', isGone = false, isRefused = false }: Turn): De
     }),
     group: createGroupReaderFake({
       groups: [{ id: 'g1', name: 'Finance', mail: 'finance@example.com' }],
-      threads: { g1: items({ id: 'c1', topic: `Budget${end}`, lastDelivered: changed, hasAttachments: true }) },
+      threads: {
+        g1: isListEmpty
+          ? []
+          : [...items({ id: 'c1', topic: `Budget${end}`, lastDelivered: changed, hasAttachments: true }), { id: 'c0', topic: 'Rooms', lastDelivered: MADE, hasAttachments: false }],
+      },
       ...letters,
     }),
-    todo: createTodoReaderFake({ lists: [{ id: 'l1', name: 'Tasks' }], tasks: { l1: items(task) } }),
+    todo: createTodoReaderFake({ lists: [{ id: 'l1', name: list }], tasks: { l1: items(task) } }),
     team: createTeamReaderFake({
       teams: [{ id: 'team', name: 'Leads' }],
       channels: { team: ['General', 'Plans'].map((name) => ({ id: name, name })) },
@@ -131,15 +152,18 @@ const sources = ({ day, end = '', isGone = false, isRefused = false }: Turn): De
       rows: { l1: [] },
     }),
     plan: createPlanReaderFake({
-      plans: [{ id: 'p1', title: 'Move', groupId: 'g1' }],
+      plans: [{ id: 'p1', title: plan, groupId: 'g1' }],
       buckets: { p1: [{ id: 'b1', name: 'To do', orderHint: '1' }] },
       tasks: { p1: items(card) },
       details: { t1: { description: 'Two rooms.', checklist: [], references: [], etag: 'd1' } },
     }),
-    chat: createChatReaderFake({
-      chats: [{ id: 'chat', kind: 'group', topic: `Budget${end}`, members: [], lastMessageAt: changed }],
-      messages: { chat: items(talk) },
-    }),
+    chat: {
+      ...chat,
+      listChats: async (cutShort, told) => {
+        if (isCut) cutShort?.();
+        return chat.listChats(cutShort, told);
+      },
+    },
     reader: createDriveReaderFake({ sites: [{ ...PAPERS, webUrl: 'https://contoso.sharepoint.com/sites/papers' }] }),
   };
 };
@@ -171,6 +195,7 @@ export const runOn = async (disk: FilesFake, turn: Turn, input: Partial<RunSyncI
   const env = turn.kbRoot === undefined ? {} : { KB_ROOT: turn.kbRoot };
   const { runSync } = buildDeps(readConfig({ env, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     ...sources(turn),
+    ...turn.readers,
     files,
     pruneDisk: { ...createPruneDiskFake(disk), remove },
     // So that no line of a run goes to the real disk.
