@@ -201,3 +201,34 @@ describe('a delete, whoever asks for it', () => {
     expect(files.written.has(older)).toBe(true);
   });
 });
+
+describe('a file of which nobody knows, when the person asks to delete it too', () => {
+  const copyAt = (day: string): string => `kb/_archive/${day}/a.md`;
+
+  it('goes with the text that it had then, and is moved when somebody wrote in it since', async () => {
+    const { files, words, removed, remove } = await over({ [NOTE]: 'one', [TABLE.replace('.xlsx', '.md')]: 'two' });
+    const other = TABLE.replace('.xlsx', '.md');
+    expect([await words.letGo(NOTE), await words.letGo(other)]).toEqual([true, true]);
+    files.written.set(other, 'two and mine');
+    for (const path of [NOTE, other]) await removeOwn(words, remove, path);
+
+    expect(removed).toEqual([NOTE]);
+    expect(files.written.get(other.replace('kb/', 'kb/_archive/kept/'))).toBe('two and mine');
+  });
+
+  it('stays when it does not read, or when its record does not', async () => {
+    for (const held of [NOTE, 'kb/Mailbox/.note-texts.json']) {
+      const { words } = await over({ [NOTE]: 'one' }, (files) => ({
+        ...files,
+        readText: async (path) => (path === held ? err({ kind: 'read-failed', path, message: 'held open' }) : files.readText(path)),
+      }));
+      expect(await words.letGo(NOTE)).toBe(false);
+    }
+  });
+
+  it('is no place on which a changed copy can count, since it can go in the same run', async () => {
+    const { texts, words } = await over({ [copyAt('2026-09-10')]: 'mine', [copyAt('2026-09-12')]: 'mine' });
+    await texts.wrote(copyAt('2026-09-10'), 'one');
+    expect([await words.judge(copyAt('2026-09-10')), await words.judge(copyAt('2026-09-10'), true)]).toEqual(['own', 'changed']);
+  });
+});

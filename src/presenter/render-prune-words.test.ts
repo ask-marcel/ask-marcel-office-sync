@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { NO_WORDS } from '../domain/prune-summary.ts';
 import type { PrunedWords, SourcePruned } from '../domain/prune-summary.ts';
-import { renderPruneSource, renderPruneTotal } from './render-prune.ts';
+import { renderPruneOwnWords, renderPruneSource, renderPruneTotal } from './render-prune.ts';
 
 const mailbox: SourcePruned = { source: 'Mailbox', pruned: 12, kept: 3, bytes: 2048, stuck: 0, lines: [] };
 const withWords = (words: Partial<PrunedWords>, more: Partial<SourcePruned> = {}): SourcePruned => ({ ...mailbox, ...more, words: { ...NO_WORDS, ...words } });
@@ -29,6 +29,24 @@ describe('what a prune says of the files that somebody changed', () => {
     expect(renderPruneTotal([one, mailbox, one], false)).toBe(
       'prune: 36 pruned, 9 kept by a rule, 6.0 KB freed, 2 changed by hand moved to _archive/kept/ (2 bytes), 4 changed by hand and kept (4 bytes), ' +
         '6 kept since nobody knows whether somebody wrote in them (6 bytes), 8 changed by hand not moved, so kept for the next prune'
+    );
+  });
+
+  it('names those that go although nobody knows first, so they do not read as the changed ones', () => {
+    const words = { ...NO_WORDS, unsure: { count: 33, bytes: 2048 }, moved: { count: 50, bytes: 1024 } };
+    const source = { source: 'Mailbox', pruned: 40, kept: 0, bytes: 4096, stuck: 0, lines: [], words };
+
+    expect(renderPruneSource(source, true)).toBe(
+      'Mailbox: 40 to prune, 0 kept by a rule, 4.0 KB to free, with 33 of which nobody knows whether somebody wrote in them (2.0 KB), 50 changed by hand to move to _archive/kept/ (1.0 KB)'
+    );
+  });
+
+  it('says in the last sentence what becomes of the words in them', () => {
+    expect(renderPruneOwnWords(true, true)).toBe(
+      'A note that you changed yourself is not deleted: it goes to _archive/kept/, or stays where it is. Of the notes that nobody knows about, what you wrote into them would be deleted too.'
+    );
+    expect(renderPruneOwnWords(false, true)).toBe(
+      'No note that ask-marcel-office-sync knows you changed was deleted: it is in _archive/kept/, or where it was. Of the notes that nobody knew about, what you had written into them was deleted too.'
     );
   });
 });

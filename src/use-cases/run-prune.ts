@@ -1,5 +1,6 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import { LEFTOVER_FILES } from '../domain/leftover-file.ts';
+import { sumOfWords } from '../domain/prune-summary.ts';
 import type { Result } from '../domain/result.ts';
 import type { RetryAside } from './aside-ledger.ts';
 import type { OpenChangeLog } from './change-log.ts';
@@ -26,7 +27,8 @@ export const showPruned = (deps: ShowPrune, outcome: PruneOutcome, dryRun: boole
     deps.prompt.show(deps.view.source(source, dryRun));
   }
   deps.prompt.show(deps.view.total(outcome.value, dryRun));
-  if (deps.view.ownWords !== undefined && outcome.value.some(({ source, pruned }) => pruned > 0 && source !== LEFTOVER_FILES)) deps.prompt.show(deps.view.ownWords(dryRun));
+  if (deps.view.ownWords !== undefined && outcome.value.some(({ source, pruned }) => pruned > 0 && source !== LEFTOVER_FILES))
+    deps.prompt.show(deps.view.ownWords(dryRun, sumOfWords(outcome.value).unsure.count > 0));
 };
 
 // Prunes after a sync, into the change file of the sync: its rows come after the rows of the sync.

@@ -23,7 +23,8 @@ type Tried = { readonly deps: PruneStepsDeps; readonly disk: PruneDiskFake; read
 
 // Each file holds ten bytes.
 const trying = (units: ReadonlyArray<PruneUnit>, standings: Readonly<Record<string, Standing>>): Tried => {
-  const files = createFilesFake({ texts: Object.fromEntries(units.flatMap((one) => one.files).map((path) => [path, '0123456789'])) });
+  const paths = [...units.flatMap((one) => one.files), at('old.png'), at('mine.png')];
+  const files = createFilesFake({ texts: Object.fromEntries(paths.map((path) => [path, '0123456789'])) });
   const disk = createPruneDiskFake(files);
   const words: OwnWords = {
     kbRoot: 'kb',
@@ -82,5 +83,39 @@ describe('the prune of one source in which somebody wrote', () => {
     const pruned = await pruneSource(deps, rules(true), source);
 
     expect(pruned.ok && Object.keys(pruned.value)).toEqual(['source', 'pruned', 'kept', 'lines', 'bytes', 'stuck']);
+  });
+
+  it('keeps a shared picture that nobody knows as owed, says so each time, and then saves nothing new', async () => {
+    const { deps, disk, saved, source } = trying([unit('a.md', ['a.md'])], { 'old.png': 'unknown' });
+    const first = await pruneSource(deps, rules(false), { ...source, extra: () => [at('old.png')] });
+    expect(saved).toEqual([[at('a.md'), at('old.png')], [at('old.png')]]);
+    expect([disk.removed, first.ok && first.value.words?.unknown.count]).toEqual([[at('a.md')], 1]);
+
+    const next = await pruneSource(deps, rules(false), { ...source, units: [], owed: [at('old.png')] });
+    expect(saved).toHaveLength(2);
+    expect(next.ok && [next.value.words?.unknown.count, next.value.lines.map(({ path }) => path)]).toEqual([1, ['Mailbox/old.png']]);
+  });
+
+  it('deletes such a picture once when the person asks for it, also when it is owed and unused now', async () => {
+    const { deps, disk, saved, source } = trying([unit('a.md', ['a.md'])], { 'old.png': 'unknown' });
+    await pruneSource(deps, { ...rules(false), deleteUnknown: true }, { ...source, owed: [at('old.png')], extra: () => [at('old.png')] });
+
+    expect(disk.removed).toEqual([at('old.png'), at('a.md')]);
+    expect(saved.at(-1)).toStrictEqual([]);
+  });
+
+  it('counts a changed shared picture with the changed notes', async () => {
+    const { deps, disk, source } = trying([unit('a.md', ['a.md'])], { 'a.md': 'changed', 'mine.png': 'changed' });
+    const pruned = await pruneSource(deps, rules(false), { ...source, extra: () => [at('mine.png')] });
+
+    expect(disk.removed).toStrictEqual([]);
+    expect(pruned.ok && pruned.value.words?.keptIn).toEqual(['kb/_archive/kept/Mailbox/a.md', 'kb/_archive/kept/Mailbox/mine.png']);
+  });
+
+  it('says in a dry run which note goes although nobody knows', async () => {
+    const { deps, source } = trying([unit('a.md', ['a.md']), unit('b.md', ['b.md'])], { 'a.md': 'unknown' });
+    const pruned = await pruneSource(deps, { ...rules(true), deleteUnknown: true }, source);
+
+    expect(pruned.ok && pruned.value.lines.map(({ why }) => why)).toEqual(['last message 2026-09-01; nobody knows whether somebody wrote in it', 'last message 2026-09-01']);
   });
 });

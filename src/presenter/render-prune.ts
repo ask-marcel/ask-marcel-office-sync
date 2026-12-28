@@ -14,9 +14,10 @@ export const renderBytes = (bytes: number): string => {
 export const renderPruneLine = (line: PruneLine): string => `  ${line.action.padEnd(5)}  ${line.path} (${line.why})`;
 
 // What stays, or goes out of the way, because somebody wrote in it or because nobody knows. Nothing when there is none of it.
-const wordsIn = ({ moved, stays, unknown, refused }: PrunedWords, dryRun: boolean): string => {
+const wordsIn = ({ moved, stays, unknown, unsure, refused }: PrunedWords, dryRun: boolean): string => {
   const verb = dryRun ? 'to move' : 'moved';
   return [
+    unsure.count === 0 ? '' : `, with ${unsure.count} of which nobody knows whether somebody wrote in them (${renderBytes(unsure.bytes)})`,
     moved.count === 0 ? '' : `, ${moved.count} changed by hand ${verb} to _archive/kept/ (${renderBytes(moved.bytes)})`,
     stays.count === 0 ? '' : `, ${stays.count} changed by hand and kept (${renderBytes(stays.bytes)})`,
     unknown.count === 0 ? '' : `, ${unknown.count} kept since nobody knows whether somebody wrote in them (${renderBytes(unknown.bytes)})`,
@@ -37,11 +38,14 @@ export const renderPruneSource = (pruned: SourcePruned, dryRun: boolean): string
     ? `${pruned.source}: ${counts(pruned.pruned, pruned.kept, pruned.bytes, pruned.stuck, dryRun, pruned.words)}`
     : `${pruned.source}: not looked at in this prune, and the next one looks again (${pruned.notLookedAt})`;
 
-// Microsoft 365 has the note itself, and nobody has what a person wrote into it.
-export const renderPruneOwnWords = (dryRun: boolean): string =>
-  dryRun
-    ? 'What you wrote into these notes yourself would be deleted with them, with no copy in _archive/.'
-    : 'What you had written into these notes yourself was deleted with them, with no copy in _archive/.';
+const MINE_STAYS = 'A note that you changed yourself is not deleted: it goes to _archive/kept/, or stays where it is.';
+const MINE_STAYED = 'No note that ask-marcel-office-sync knows you changed was deleted: it is in _archive/kept/, or where it was.';
+
+// Microsoft 365 has the note itself, and nobody has what a person wrote into it. `unsure`: notes go of which nobody knows.
+export const renderPruneOwnWords = (dryRun: boolean, unsure: boolean): string => {
+  if (dryRun) return unsure ? `${MINE_STAYS} Of the notes that nobody knows about, what you wrote into them would be deleted too.` : MINE_STAYS;
+  return unsure ? `${MINE_STAYED} Of the notes that nobody knew about, what you had written into them was deleted too.` : MINE_STAYED;
+};
 
 export const renderPruneTotal = (all: ReadonlyArray<SourcePruned>, dryRun: boolean): string => {
   const sum = (field: 'pruned' | 'kept' | 'bytes' | 'stuck'): number => all.reduce((total, one) => total + one[field], 0);
