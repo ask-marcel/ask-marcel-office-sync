@@ -29,6 +29,11 @@ export const createDisk = (before: () => Promise<void>, kbRoot: string): Disk =>
         await before();
         return files.writeBytes(path, content);
       },
+      writeAfter: async (path, content, ready) => {
+        ready.catch(() => undefined);
+        await before();
+        return files.writeAfter(path, content, ready);
+      },
     },
     removeFile: async (path) => {
       await before();
