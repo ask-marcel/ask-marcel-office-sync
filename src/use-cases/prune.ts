@@ -31,6 +31,8 @@ export type PruneInput = {
   readonly skip: ReadonlyArray<PruneKind>;
   readonly keepFolders: ReadonlyArray<string>;
   readonly keepList: ReadonlySet<string>;
+  // Deletes in this run also the old units of which nobody knows whether somebody wrote in them.
+  readonly deleteUnknown?: boolean;
   // Where the row of each pruned unit goes, before the state that drops it is saved.
   readonly recordChanges?: RecordChanges;
 };
@@ -66,7 +68,7 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['notebook', async (deps, _input, limit) => notebookPrunes(deps, limit)],
   ['site', async (deps, _input, limit, gone) => libraryPrunes(deps, false, limit, gone)],
   ['loop', async (deps, _input, limit, gone) => libraryPrunes(deps, true, limit, gone)],
-  ['archive', async (deps, _input, limit) => archivePrunes(deps, limit)],
+  ['archive', async (deps, input, limit) => archivePrunes(deps, limit, input.deleteUnknown)],
   ['picked', async (deps) => pickedPrunes(deps)],
 ];
 
@@ -82,7 +84,7 @@ export const createPrune = (given: PruneDeps): Prune => {
   const deps: PruneDeps = { ownerOf: createOwnerOf({ files: given.files, tree: given.disk.tree, kbRoot: given.kbRoot }), ...given };
   return async (input) => {
     const limit = limitDay(input.days, deps.today());
-    const rules = { limit, keepList: input.keepList, dryRun: input.dryRun, recordChanges: input.recordChanges };
+    const rules = { limit, keepList: input.keepList, dryRun: input.dryRun, deleteUnknown: input.deleteUnknown, recordChanges: input.recordChanges };
     const finding = { ...deps, ...(await keptReach(deps)) };
     const done: SourcePruned[] = [];
     for (const [kind, find] of FINDERS) {
