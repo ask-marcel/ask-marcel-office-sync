@@ -1,22 +1,27 @@
 import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
-import { KEPT_FOLDER, KEPT_PAGE, archivePlaceOf, keptFolders, keptPage, newerPlaces } from '../domain/kept-aside.ts';
+import { ARCHIVE_FOLDER, KEPT_FOLDER, KEPT_PAGE, archivePlaceOf, isInKept, keptFolders, keptPage, newerPlaces } from '../domain/kept-aside.ts';
+import type { KeptMove } from '../domain/kept-moves.ts';
 import { isLeftover } from '../domain/leftover-file.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import type { KeptMoves } from './kept-moves.ts';
 import type { NoteTexts, Whose } from './note-texts.ts';
 import type { Files, FilesError, RemoveFile } from './ports/files.ts';
+import type { PruneDisk } from './ports/prune-disk.ts';
 
 // What a prune has to know of a file before it deletes it. `own`: it is the last text of this tool, or the same text stays
 // at another place. `gone`: there is no such file. `changed`: somebody changed it. `unknown`: no record says it, or it does not read.
-export type Standing = Whose | 'gone';
+// `unread`: its record was damaged or does not read, so it can have said that somebody changed the file.
+export type Standing = Whose | 'gone' | 'unread';
 
 export type OwnWords = {
   readonly kbRoot: string;
-  // `strict`: the prune deletes files of which nobody knows too, so a changed file does not go for a text at another place.
-  readonly judge: (path: string, strict?: boolean) => Promise<Standing>;
-  // Lets a file go of which nobody knows, with the text that it has now, since the person asked for it. Not one that does not read, and
-  // none while its record does not: that one can say that somebody changed it.
+  // Forgets what it saw of the disk, since a sync before the prune can have changed it. `archived`: every file under the archive, when
+  // the prune has listed them.
+  readonly lookAgain: (archived?: ReadonlyArray<string>) => void;
+  readonly judge: (path: string) => Promise<Standing>;
+  // Lets a file go of which nobody knows, with the text that it has now, since the person asked for it. Not one that does not read.
   readonly letGo: (path: string) => Promise<boolean>;
   // The same look right before the delete. A copy that could go since its text stands at another place can still go with the same
   // text: the prune deletes that other one in the same moment only when it is of this tool.
@@ -25,34 +30,86 @@ export type OwnWords = {
   readonly wouldGo: (paths: ReadonlyArray<string>) => void;
   // Moves these files as they are out of the way of every prune, all of them or none, and says where they are.
   readonly keepAside: (paths: ReadonlyArray<string>) => Promise<Result<ReadonlyArray<string>, FilesError>>;
+  // The files that are out of the way and that no run has named, by their old and their new path.
+  readonly unnamed: () => Promise<ReadonlyArray<KeptMove>>;
 };
 
 export type OwnWordsDeps = {
   // The disk itself: a move here is no change that a sync has to tell of.
-  readonly files: Pick<Files, 'readText' | 'readBytes' | 'writeText' | 'move' | 'exists' | 'listDirectoryNames'>;
+  readonly files: Pick<Files, 'readText' | 'readBytes' | 'writeText' | 'move' | 'exists'>;
+  readonly tree: PruneDisk['tree'];
   readonly texts: Pick<NoteTexts, 'whose' | 'removed' | 'isRead'>;
+  readonly moves: Pick<KeptMoves, 'plan' | 'made'>;
   readonly kbRoot: string;
 };
 
-const isSame = (one: Content, other: Content): boolean => contentCode(one) === contentCode(other);
-
-export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords => {
+export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDeps): OwnWords => {
   const going = new Set<string>();
   const found = new Map<string, string>();
-  const contentAt = async (path: string): Promise<Result<Content, FilesError>> => (path.endsWith('.md') ? files.readText(path) : files.readBytes(path));
-  const archived = async (): Promise<ReadonlyArray<string>> => {
-    const names = await files.listDirectoryNames(`${kbRoot}/_archive`);
-    return names.ok ? names.value : [];
+  // The code of each file that was read, and the folders of the archive that hold each path, by the code of what is there. The archive
+  // is so listed one time and each copy of it read once or twice, however many day folders there are.
+  const codes = new Map<string, string>();
+  const byCode = new Map<string, ReadonlyMap<string, ReadonlyArray<string>>>();
+  let folders: Promise<ReadonlyMap<string, ReadonlyArray<string>>> | undefined;
+  const contentAt = async (path: string): Promise<Result<Content, FilesError>> => {
+    const held = path.endsWith('.md') ? await files.readText(path) : await files.readBytes(path);
+    codes.set(path, held.ok ? contentCode(held.value) : '');
+    return held;
+  };
+  const foldersIn = (paths: ReadonlyArray<string>): ReadonlyMap<string, ReadonlyArray<string>> => {
+    const byPath = new Map<string, string[]>();
+    for (const path of paths) {
+      const [, folder = '', ...rest] = path.slice(kbRoot.length + 1).split('/');
+      const inIt = rest.join('/');
+      const held = byPath.get(inIt) ?? [];
+      held.push(folder);
+      byPath.set(inIt, held);
+    }
+    return byPath;
+  };
+  const listFolders = async (): Promise<ReadonlyMap<string, ReadonlyArray<string>>> => {
+    const listed = await tree(`${kbRoot}/${ARCHIVE_FOLDER}`);
+    return foldersIn(listed.ok ? listed.value.map(({ path }) => path) : []);
+  };
+  const codeAt = async (path: string): Promise<string> => {
+    if (!codes.has(path)) await contentAt(path);
+    return codes.get(path) ?? '';
+  };
+  const foldersOf = async (path: string): Promise<ReadonlyMap<string, ReadonlyArray<string>>> => {
+    const before = byCode.get(path);
+    if (before !== undefined) return before;
+    folders ??= listFolders();
+    const held = new Map<string, string[]>();
+    for (const folder of (await folders).get(path) ?? []) {
+      const code = await codeAt(`${kbRoot}/${ARCHIVE_FOLDER}/${folder}/${path}`);
+      const same = held.get(code) ?? [];
+      same.push(folder);
+      held.set(code, same);
+    }
+    byCode.set(path, held);
+    return held;
+  };
+  // The file is read again when its code is the same: it can be gone by now.
+  const holdsNow = async (path: string, code: string): Promise<boolean> => {
+    if (going.has(path) || (await codeAt(path)) !== code) return false;
+    await contentAt(path);
+    return codes.get(path) === code;
+  };
+  // A copy that is known to be changed can count only on one that is sure to stay: a kept one, or one that is known to be changed too.
+  const isSureToStay = async (path: string): Promise<boolean> => {
+    if (isInKept(path.slice(kbRoot.length + 1))) return true;
+    const held = await contentAt(path);
+    return held.ok && (await texts.whose(path, held.value)) === 'changed';
   };
   // Whether the text of this old copy also stands in its note, or in a newer copy. The newest one of equal copies never counts
   // on another copy, so one of them stays.
-  const standsElsewhere = async (path: string, held: Content): Promise<boolean> => {
+  const standsElsewhere = async (path: string, code: string, isChanged: boolean): Promise<boolean> => {
     const place = archivePlaceOf(path.slice(kbRoot.length + 1));
     if (place === undefined) return false;
-    for (const folder of newerPlaces(place.folder, await archived())) {
+    const same = (await foldersOf(place.path)).get(code) ?? [];
+    for (const folder of newerPlaces(place.folder, same)) {
       const at = `${kbRoot}/${folder}${place.path}`;
-      const other = await contentAt(at);
-      if (!going.has(at) && other.ok && isSame(other.value, held)) return true;
+      if ((await holdsNow(at, code)) && (!isChanged || (await isSureToStay(at)))) return true;
     }
     return false;
   };
@@ -72,22 +129,31 @@ export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords
     const there = await files.exists(page);
     if (there.ok && !there.value) await files.writeText(page, keptPage());
   };
-  const judge = async (path: string, strict = false): Promise<Standing> => {
+  const judge = async (path: string): Promise<Standing> => {
     found.delete(path);
     const held = await contentAt(path);
     if (!held.ok) return held.error.kind === 'not-found' ? 'gone' : 'unknown';
     const whose = await texts.whose(path, held.value);
-    if (whose === 'own' || (strict && whose === 'changed')) return whose;
-    if (!(await standsElsewhere(path, held.value))) return whose;
-    found.set(path, contentCode(held.value));
-    return 'own';
+    if (whose === 'own') return whose;
+    const code = contentCode(held.value);
+    if (await standsElsewhere(path, code, whose === 'changed')) {
+      found.set(path, code);
+      return 'own';
+    }
+    return whose === 'unknown' && !(await texts.isRead(path)) ? 'unread' : whose;
   };
   return {
     kbRoot,
+    lookAgain: (archived) => {
+      folders = archived === undefined ? undefined : Promise.resolve(foldersIn(archived));
+      byCode.clear();
+      codes.clear();
+    },
+    unnamed: moves.made,
     judge,
     letGo: async (path) => {
       const held = await contentAt(path);
-      if (!held.ok || !(await texts.isRead(path))) return false;
+      if (!held.ok) return false;
       found.set(path, contentCode(held.value));
       return true;
     },
@@ -102,7 +168,10 @@ export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords
     },
     keepAside: async (paths) => {
       const inKb = paths.map((path) => path.slice(kbRoot.length + 1));
-      const folder = `${kbRoot}/_archive/${await roomFor(inKb)}`;
+      const name = `${ARCHIVE_FOLDER}/${await roomFor(inKb)}`;
+      const planned = inKb.length === 0 ? ok(undefined) : await moves.plan(inKb.map((path) => ({ from: path, to: `${name}/${path}` })));
+      if (!planned.ok) return planned;
+      const folder = `${kbRoot}/${name}`;
       const moved: { readonly from: string; readonly to: string }[] = [];
       for (const path of inKb) {
         const [from, to] = [`${kbRoot}/${path}`, `${folder}/${path}`];
@@ -114,6 +183,8 @@ export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords
         moved.push({ from, to });
       }
       for (const { from } of moved) await texts.removed(from);
+      folders = undefined;
+      byCode.clear();
       if (moved.length > 0) await explain();
       return ok(moved.map(({ to }) => to));
     },

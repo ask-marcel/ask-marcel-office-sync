@@ -14,13 +14,15 @@ export const renderBytes = (bytes: number): string => {
 export const renderPruneLine = (line: PruneLine): string => `  ${line.action.padEnd(5)}  ${line.path} (${line.why})`;
 
 // What stays, or goes out of the way, because somebody wrote in it or because nobody knows. Nothing when there is none of it.
-const wordsIn = ({ moved, stays, unknown, unsure, refused }: PrunedWords, dryRun: boolean): string => {
+const wordsIn = ({ moved, stays, unknown, unsure, unread, earlier, refused }: PrunedWords, dryRun: boolean): string => {
   const verb = dryRun ? 'to move' : 'moved';
   return [
     unsure.count === 0 ? '' : `, with ${unsure.count} of which nobody knows whether somebody wrote in them (${renderBytes(unsure.bytes)})`,
     moved.count === 0 ? '' : `, ${moved.count} changed by hand ${verb} to _archive/kept/ (${renderBytes(moved.bytes)})`,
     stays.count === 0 ? '' : `, ${stays.count} changed by hand and kept (${renderBytes(stays.bytes)})`,
     unknown.count === 0 ? '' : `, ${unknown.count} kept since nobody knows whether somebody wrote in them (${renderBytes(unknown.bytes)})`,
+    unread.count === 0 ? '' : `, ${unread.count} kept since the record of their texts is damaged or cannot be read (${renderBytes(unread.bytes)})`,
+    earlier.count === 0 ? '' : `, ${earlier.count} changed by hand that an earlier run had moved to _archive/kept/ (${renderBytes(earlier.bytes)})`,
     refused === 0 ? '' : `, ${refused} changed by hand not moved, so kept for the next prune`,
   ].join('');
 };

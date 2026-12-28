@@ -1,5 +1,5 @@
 import { NO_WORDS } from '../domain/prune-summary.ts';
-import type { PruneLine, PrunedWords, Tally } from '../domain/prune-summary.ts';
+import type { PruneLine, PrunedWords, SourcePruned, Tally } from '../domain/prune-summary.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { isLeftover } from '../domain/leftover-file.ts';
@@ -23,9 +23,11 @@ export type SortedUnits = {
   readonly words?: PrunedWords;
 };
 
-type Judged = { readonly unit: PruneUnit; readonly kind: 'goes' | 'stays' | 'unknown'; readonly mine: ReadonlyArray<string>; readonly isUnsure: boolean };
+type Judged = { readonly unit: PruneUnit; readonly kind: 'goes' | 'stays' | 'unknown' | 'unread'; readonly mine: ReadonlyArray<string>; readonly isUnsure: boolean };
 
 const NOT_KNOWN = 'nobody knows whether somebody wrote in it';
+const NOT_READ = 'the record of its texts is damaged or cannot be read, so nobody knows whether somebody wrote in it';
+const MOVED_BEFORE = 'somebody changed it, and an earlier run moved it to';
 const MOVES = 'somebody changed it, so it goes to _archive/kept/ and is not deleted';
 const STAYS = 'somebody changed it';
 const notMoved = (error: FilesError): string => `somebody changed it, and it could not be moved: ${error.message}`;
@@ -37,7 +39,8 @@ const judgeUnit = async (words: OwnWords, unit: PruneUnit, deleteUnknown: boolea
   const mine: string[] = [];
   let isUnsure = false;
   for (const path of unit.files) {
-    const standing = await words.judge(path, deleteUnknown);
+    const standing = await words.judge(path);
+    if (standing === 'unread') return { unit, kind: 'unread', mine: [], isUnsure: false };
     if (standing === 'unknown') {
       if (!deleteUnknown || !(await words.letGo(path))) return { unit, kind: 'unknown', mine: [], isUnsure: false };
       isUnsure = true;
@@ -56,23 +59,25 @@ type Refused = { readonly unit: PruneUnit; readonly error: FilesError };
 
 type Moved = { readonly goes: ReadonlyArray<Judged>; readonly keptIn: ReadonlyArray<string>; readonly refused: ReadonlyArray<Refused> };
 
-// The row of a unit whose note was kept says where it is.
-const withPlace = (one: Judged, keptIn: ReadonlyArray<string>, kbRoot: string): Judged => {
-  const place = keptIn[one.mine.findIndex((path) => relativeTo(kbRoot, path) === one.unit.note)];
-  return place === undefined ? one : { ...one, unit: { ...one.unit, row: { ...one.unit.row, archivePath: relativeTo(kbRoot, place) } } };
+// The row of a unit whose note was kept says where it is. `before`: where a run put it that was stopped before it wrote the row.
+const withPlace = (one: Judged, keptIn: ReadonlyArray<string>, kbRoot: string, before: string | undefined): Judged => {
+  const now = keptIn[one.mine.findIndex((path) => relativeTo(kbRoot, path) === one.unit.note)];
+  const place = now === undefined ? before : relativeTo(kbRoot, now);
+  return place === undefined ? one : { ...one, unit: { ...one.unit, row: { ...one.unit.row, archivePath: place } } };
 };
 
 // The changed files of each unit go out of the way before anything else of the prune is done, so a run that is killed at any
 // moment after it has lost none of them: the next prune finds the rest of the unit as old as before. A unit whose file the disk
 // does not let go stays whole.
 const moveAway = async (words: OwnWords, judged: ReadonlyArray<Judged>): Promise<Moved> => {
+  const before = new Map((await words.unnamed()).map(({ from, to }) => [from, to]));
   const goes: Judged[] = [];
   const places: string[] = [];
   const refused: Refused[] = [];
   for (const one of judged) {
     const kept = one.mine.length === 0 ? ok([]) : await words.keepAside(one.mine);
     if (kept.ok) {
-      goes.push(withPlace(one, kept.value, words.kbRoot));
+      goes.push(withPlace(one, kept.value, words.kbRoot, before.get(one.unit.note)));
       places.push(...kept.value);
     } else refused.push({ unit: one.unit, error: kept.error });
   }
@@ -91,16 +96,19 @@ export const sortUnits = async ({ disk, words }: PruneWordsDeps, units: Readonly
   const going = judged.filter(({ kind }) => kind === 'goes');
   const { goes, keptIn, refused } = dryRun ? { goes: going, keptIn: [], refused: [] } : await moveAway(words, going);
   const mine = goes.flatMap((one) => one.mine);
-  const [stays, unknown] = [of('stays'), of('unknown')];
+  const [stays, unknown, unread] = [of('stays'), of('unknown'), of('unread')];
   const unsure = goes.flatMap((one) => (one.isUnsure ? [one.unit] : []));
   const filesIn = (some: ReadonlyArray<PruneUnit>): ReadonlyArray<string> => some.flatMap(({ files }) => files);
   const left = [
     ...mine.map((path) => lineOf(relativeTo(words.kbRoot, path), MOVES)),
     ...stays.map(({ note }) => lineOf(note, STAYS)),
     ...unknown.map(({ note }) => lineOf(note, NOT_KNOWN)),
+    ...unread.map(({ note }) => lineOf(note, NOT_READ)),
     ...refused.map(({ unit, error }) => lineOf(unit.note, notMoved(error))),
   ];
   const told: PrunedWords = {
+    ...NO_WORDS,
+    unread: await tallyOf(disk, unread.length, filesIn(unread)),
     moved: await tallyOf(disk, mine.length, dryRun ? mine : keptIn),
     keptIn,
     stays: await tallyOf(disk, stays.length, filesIn(stays)),
@@ -128,18 +136,19 @@ export type SortedFiles = {
 
 type FileFate = {
   readonly path: string;
-  readonly fate: 'goes' | 'unsure' | 'moved' | 'unknown' | 'refused';
+  readonly fate: 'goes' | 'unsure' | 'moved' | 'unknown' | 'unread' | 'refused';
   readonly keptIn?: string;
   readonly line?: PruneLine;
   readonly bytes: number;
 };
 
 const fateOf = async ({ disk, words }: Required<PruneWordsDeps>, path: string, { dryRun, deleteUnknown = false }: SortRules): Promise<FileFate> => {
-  const [standing, bytes] = [await words.judge(path, deleteUnknown), (await disk.sizeOf(path)) ?? 0];
+  const [standing, bytes] = [await words.judge(path), (await disk.sizeOf(path)) ?? 0];
   const inKb = relativeTo(words.kbRoot, path);
   if (standing === 'unknown') {
     return deleteUnknown && (await words.letGo(path)) ? { path, fate: 'unsure', bytes } : { path, fate: 'unknown', bytes, line: lineOf(inKb, NOT_KNOWN) };
   }
+  if (standing === 'unread') return { path, fate: 'unread', bytes, line: lineOf(inKb, NOT_READ) };
   if (standing !== 'changed') return { path, fate: 'goes', bytes };
   if (dryRun) return { path, fate: 'moved', bytes, line: lineOf(inKb, MOVES) };
   const kept = await words.keepAside([path]);
@@ -161,13 +170,27 @@ export const sortFiles = async (deps: PruneWordsDeps, paths: ReadonlyArray<strin
     keptIn: of('moved').flatMap(({ keptIn }) => keptIn ?? []),
     unknown: tally(of('unknown')),
     unsure: tally(of('unsure')),
+    unread: tally(of('unread')),
     refused: of('refused').length,
   };
   return {
     goes: pathsOf(of('goes', 'unsure')),
     mine: pathsOf(of('moved')),
-    waits: pathsOf(of('unknown', 'refused')),
+    waits: pathsOf(of('unknown', 'unread', 'refused')),
     left: all.flatMap(({ line }) => line ?? []),
     ...(of('goes').length === all.length ? {} : { words: told }),
   };
+};
+
+// The files that a run put out of the way and did not name, since it was stopped or the disk refused what comes after. `done`: what
+// this prune says already.
+export const unnamedMoves = async ({ disk, words }: PruneWordsDeps, done: ReadonlyArray<SourcePruned>): Promise<ReadonlyArray<SourcePruned>> => {
+  if (words === undefined) return [];
+  const named = new Set(done.flatMap((source) => source.words?.keptIn ?? []));
+  const moves = (await words.unnamed()).filter(({ to }) => !named.has(`${words.kbRoot}/${to}`));
+  if (moves.length === 0) return [];
+  const keptIn = moves.map(({ to }) => `${words.kbRoot}/${to}`);
+  const told: PrunedWords = { ...NO_WORDS, keptIn, earlier: await tallyOf(disk, moves.length, keptIn) };
+  const lines = moves.map(({ from, to }) => lineOf(from, `${MOVED_BEFORE} ${to}`));
+  return [{ source: 'earlier run', pruned: 0, kept: 0, bytes: 0, stuck: 0, lines, words: told }];
 };
