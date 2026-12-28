@@ -18,6 +18,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - `kb/.last-update.json` has the field `kept_notes` when the prune of the last run moved files that somebody had changed.
 - `kb/.note-texts.json` names the copies in `_archive/` too. Each `.note-texts.json` that was damaged gets `"gap": true`.
 - `kb/.kept-moves.json` is new. It is there only after a prune that was stopped while it moved changed files.
+- A change that is only in a text of a Planner task (its description, the words of a checklist item, a link) can come up to one day late.
+  A new name of a person on a task can too.
+- The first update of a day can print a line that starts with `cards:`, after the `seconds:` lines.
 
 ### New
 
@@ -29,6 +32,15 @@ line under `Unreleased` in the same pull request. A release gives that section t
   whose record was damaged.
 - **A prune looks at each old copy in `_archive/` by itself.** One that can hold your words stays, unless the same text still
   stands at another place. No record tells of the copies that were made before this version, so for them only the second case counts.
+- **An update reads Planner with far fewer calls.** It reads the details of a task when its card changed, and those of all tasks at the
+  first update of the day. It asks for the name of each person once a day for all plans. For 20 plans with 1,000 tasks, an update
+  in which nothing changed needs 80 calls in place of 1,200. The first update after this version reads all tasks once, and writes no
+  note for that.
+
+### Repaired
+
+- The pages that list notes (`_index.md`, `_board.md`, `_agenda.jsonl`) could keep the line of a note that was gone, when a prune was
+  stopped. The next prune takes such a line away. A line that an older version left stays until the page is drawn again.
 
 ## 0.5.0 (2026-12-27)
 
