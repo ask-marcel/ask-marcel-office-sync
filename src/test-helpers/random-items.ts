@@ -74,7 +74,7 @@ const fileOfMessage = (id: string): ReadonlyArray<File> => {
   return [fileOf(item, place === 'm0' ? 'Seats' : 'Plan')];
 };
 
-const SITE = { id: 'papers', name: 'Papers' };
+const SITE = { id: 'nb-site', name: 'Papers' };
 
 const addressOf = ({ id }: Item): string => `https://contoso.sharepoint.com/sites/papers/${id}/Seats.csv`;
 
