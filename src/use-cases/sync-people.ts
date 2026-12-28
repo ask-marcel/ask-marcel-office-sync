@@ -370,5 +370,5 @@ export const createSyncPeople =
     const done = await stampPages(deps, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(Object.keys(listed.value))) } });
     const chart = chartOwed(state, work, read.people) ? await writeOrgChart(deps, directory, fileOf) : undefined;
     // Rosters that name nobody are most often a permission that was lost.
-    return finish(deps, input, state, { ...done, state: { ...done.state, chart } }, read.people.length > 0 && read.unread.length === 0);
+    return finish(deps, input, state, { ...done, state: { ...done.state, chart } }, read.people.length > 0);
   };

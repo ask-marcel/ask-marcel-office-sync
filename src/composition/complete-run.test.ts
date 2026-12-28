@@ -41,7 +41,12 @@ describe('a source says that all of it was read', () => {
   const team = createTeamReaderFake(TEAM);
   const notebook = createNotebookReaderFake(NOTEBOOK);
   const people = createPeopleReaderFake({ members: { team: [{ userId: 'ben', name: 'Ben Roe' }] }, profiles: {} });
-  const mail = createMailReaderFake({ folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 0 }] });
+  const mail = createMailReaderFake({
+    folders: ['inbox', 'later'].map((id) => ({ id, name: id, childCount: 0, itemCount: 0 })),
+    pages: [{ messages: [], skipped: 0, deltaLink: 'cursor' }],
+  });
+  const READ = { messages: [], skipped: 0, deltaLink: 'cursor' };
+  const AGAIN = { messages: [], skipped: 0, nextLink: 'next' };
   const lists = createListReaderFake({ lists: { 'nb-site': [ISSUES] } });
   const plan = createPlanReaderFake({
     plans: [{ id: 'p1', title: 'Move', groupId: 'g1' }],
@@ -49,7 +54,8 @@ describe('a source says that all of it was read', () => {
     tasks: { p1: [CARD] },
   });
   const partly: ReadonlyArray<readonly [string, string, Turn]> = [
-    ['mailbox', 'a folder is refused', { ...DAY, readers: { mail: { ...mail, folderDelta: async () => err(busy) } } }],
+    ['mailbox', 'one of its folders is refused', { ...DAY, readers: { mail: { ...mail, folderDelta: async (id) => (id === 'inbox' ? err(busy) : ok(READ)) } } }],
+    ['mailbox', 'a folder is cut short', { ...DAY, readers: { mail: { ...mail, folderDelta: async () => ok(AGAIN), deltaFrom: async () => ok(AGAIN) } } }],
     ['mailbox', 'a file of a mail is refused', { ...DAY, isRefused: true }],
     ['calendar', 'its list is cut short', { ...DAY, readers: { calendar: { ...createCalendarReaderFake({}), eventsDelta: async () => ok({ changes: [], cutShort: true }) } } }],
     ['calendar', 'its list ends with no mark of the end', { ...DAY, readers: { calendar: { ...createCalendarReaderFake({}), eventsDelta: async () => ok({ changes: [] }) } } }],

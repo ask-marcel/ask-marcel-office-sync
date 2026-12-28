@@ -771,7 +771,8 @@ const finish = async (
   const summary = { ...done.summary, failed: done.summary.failed + alsoFailed.length };
   const notes = withGaveUp({ ...done.notes, failed: [...done.notes.failed, ...alsoFailed], givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
-  return ok(withComplete({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes }, cutShort !== true && deltaLink !== undefined, done.state.retry));
+  // A list that was cut short brings no cursor.
+  return ok(withComplete({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes }, deltaLink !== undefined, done.state.retry));
 };
 
 type CalendarRead = EventsDelta & { readonly named?: ReadonlySet<string> };
