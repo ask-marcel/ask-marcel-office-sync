@@ -54,15 +54,18 @@ export const isWaitingStill = ({ day }: Pick<NewNote, 'day'>, today: string): bo
 // A disk can give a name back with other capitals or in another Unicode form.
 export const asCompared = (path: string): string => path.normalize('NFC').toLowerCase();
 
+// The name as it is written. A disk can hold two files whose names differ only in their capitals.
+export const asSpelled = (path: string): string => path.normalize('NFC');
+
 const TEXT = /"(?:[^"\\]|\\.)*"/g;
 
 // Every text of a record that can be the name of a file: from the folder of the knowledge base, or from that of the source.
-export const namesInRecord = (record: string, kbRoot: string, folder: string): ReadonlySet<string> => {
+export const namesInRecord = (record: string, kbRoot: string, folder: string, form = asCompared): ReadonlySet<string> => {
   const names = new Set<string>();
   for (const [quoted] of record.matchAll(TEXT)) {
     const said = parseJson(quoted);
     if (!said.ok || typeof said.value !== 'string') continue;
-    names.add(asCompared(said.value.startsWith(`${kbRoot}/`) ? said.value.slice(kbRoot.length + 1) : `${folder}/${said.value}`));
+    names.add(form(said.value.startsWith(`${kbRoot}/`) ? said.value.slice(kbRoot.length + 1) : `${folder}/${said.value}`));
   }
   return names;
 };
