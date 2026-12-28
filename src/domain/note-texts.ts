@@ -38,13 +38,18 @@ export const placeOfNote = (path: string): NotePlace => {
 export const serializeNoteTexts = (texts: ReadonlyMap<string, string>, told: ReadonlyMap<string, string> = new Map(), isGap = false): string =>
   `${JSON.stringify({ version: VERSION, texts: Object.fromEntries(texts), told: told.size === 0 ? undefined : Object.fromEntries(told), gap: isGap ? true : undefined })}\n`;
 
+const recordIn = (raw: string): Partial<Record<string, unknown>> => {
+  const parsed = parseJson(raw);
+  return parsed.ok && typeof parsed.value === 'object' ? { ...parsed.value } : {};
+};
+
+const isHashes = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
 // Whether notes are missing from this record since an earlier one was damaged. `gap` keeps that when the record is written anew:
 // one of these notes can have been known as changed, so it is not as one that no record ever named.
 export const hasGap = (raw: string): boolean => {
-  const parsed = parseJson(raw);
-  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) return true;
-  const record: Partial<Record<string, unknown>> = { ...parsed.value };
-  return record['gap'] === true || record['version'] !== VERSION || typeof record['texts'] !== 'object' || record['texts'] === null;
+  const record = recordIn(raw);
+  return record['gap'] === true || record['version'] !== VERSION || !isHashes(record['texts']);
 };
 
 // The code of a copy whose note stood in a damaged record. It is the code of no text, so the copy counts as changed.
@@ -52,11 +57,9 @@ export const DOUBTED = 'doubted';
 
 // What a record says, or nothing when it is damaged or of a version that is not known.
 const hashesAt = (raw: string, key: 'texts' | 'told'): ReadonlyMap<string, string> => {
-  const parsed = parseJson(raw);
-  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) return new Map();
-  const record: Partial<Record<string, unknown>> = { ...parsed.value };
+  const record = recordIn(raw);
   const hashes = record[key];
-  if (record['version'] !== VERSION || typeof hashes !== 'object' || hashes === null) return new Map();
+  if (record['version'] !== VERSION || !isHashes(hashes)) return new Map();
   return new Map(Object.entries(hashes).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
 };
 

@@ -39,7 +39,9 @@ export const createKeptMoves = ({ files, remove, kbRoot }: KeptMovesDeps): KeptM
     plan: async (moves) => {
       const before = await read();
       if (!before.ok) return before;
-      const all = [...before.value, ...moves];
+      // A place that a stopped run chose and did not fill is free, so this move can go to the same one. It is one entry.
+      const places = new Set(moves.map(({ to }) => to));
+      const all = [...before.value.filter(({ to }) => !places.has(to)), ...moves];
       const written = await files.writeText(path, serializeKeptMoves(all));
       if (written.ok) held = all;
       return written.ok ? ok(undefined) : written;

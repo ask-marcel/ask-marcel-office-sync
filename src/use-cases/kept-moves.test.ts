@@ -69,4 +69,39 @@ describe('the moves of changed files, written down before they are made', () => 
       expect(await over(files).made()).toStrictEqual([]);
     }
   });
+
+  it('are one entry for one place, also when a stopped run chose it before', async () => {
+    const files = createFilesFake({ texts: { 'kb/_archive/kept/Mailbox/a.md': 'mine' } });
+    await over(files).plan([A, B]);
+    const moves = over(files);
+    await moves.plan([A]);
+    expect(await moves.made()).toEqual([A]);
+    expect(JSON.parse(files.written.get(LIST) ?? '{}')).toEqual({ version: 1, moves: [B, A] });
+  });
+
+  it('are read from the disk one time, and nothing is deleted when there is no list', async () => {
+    const files = createFilesFake();
+    const asked: string[] = [];
+    const moves = createKeptMoves({
+      files: {
+        ...files,
+        readText: async (path) => {
+          asked.push('read');
+          return files.readText(path);
+        },
+      },
+      kbRoot: 'kb',
+      remove: async () => {
+        asked.push('remove');
+        return ok(undefined);
+      },
+    });
+    await moves.named();
+    await moves.made();
+    expect(asked).toEqual(['read']);
+    await moves.plan([A]);
+    await moves.named();
+    await moves.plan([B]);
+    expect(JSON.parse(files.written.get(LIST) ?? '{}')).toEqual({ version: 1, moves: [B] });
+  });
 });
