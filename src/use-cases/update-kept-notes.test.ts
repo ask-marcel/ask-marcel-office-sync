@@ -6,6 +6,7 @@ import type { PrunedWords, SourcePruned } from '../domain/prune-summary.ts';
 import { err, ok } from '../domain/result.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import type { Prune } from './prune.ts';
@@ -19,10 +20,11 @@ const UPDATE: UpdateInput = {
 
 const prunedWith = (words: Partial<PrunedWords>): SourcePruned => ({ source: 'Mailbox', pruned: 1, kept: 0, bytes: 1, stuck: 0, lines: [], words: { ...NO_WORDS, ...words } });
 
-type Updated = { readonly record: Record<string, unknown>; readonly outcome: Awaited<ReturnType<ReturnType<typeof createUpdateWhenStale>>> };
+type Updated = { readonly named: number; readonly record: Record<string, unknown>; readonly outcome: Awaited<ReturnType<ReturnType<typeof createUpdateWhenStale>>> };
 
-const update = async (prune: Prune, input: Partial<UpdateInput> = {}): Promise<Updated> => {
-  const files = createFilesFake();
+const update = async (prune: Prune, input: Partial<UpdateInput> = {}, seed: FilesFakeSeed = {}): Promise<Updated> => {
+  const files = createFilesFake(seed);
+  let named = 0;
   const outcome = await createUpdateWhenStale({
     runSync: async () => ok([]),
     files,
@@ -35,8 +37,11 @@ const update = async (prune: Prune, input: Partial<UpdateInput> = {}): Promise<U
     pruneView: { line: () => '', source: () => '', total: () => '' },
     openChangeLog: () => ({ record: async () => ok(undefined), close: async () => undefined }),
     writeProblems: async () => undefined,
+    named: async () => {
+      named += 1;
+    },
   })({ ...UPDATE, ...input });
-  return { record: JSON.parse(files.written.get('kb/.last-update.json') ?? '{}'), outcome };
+  return { record: JSON.parse(files.written.get('kb/.last-update.json') ?? '{}'), outcome, named };
 };
 
 describe('an update whose prune keeps what somebody changed', () => {
@@ -63,5 +68,18 @@ describe('an update whose prune keeps what somebody changed', () => {
 
     expect(outcome.ok && outcome.value.map(({ kind, summary }) => [kind, summary.failed])).toEqual([['prune', 2]]);
     expect([pruneExitCode(ok([prunedWith({ refused: 1 })])), pruneExitCode(ok([prunedWith({ unknown: { count: 1, bytes: 1 } })]))]).toEqual([3, 0]);
+  });
+
+  it('forgets the moves only once they stand in the record, and never after a prune that stopped or a dry run', async () => {
+    const done: Prune = async () => ok([prunedWith({})]);
+    const stopped: Prune = async () => err({ step: 'savePruneState', cause: 'write-failed', message: 'full' });
+    const runs = [
+      await update(done),
+      await update(stopped),
+      await update(done, { dryRun: true }),
+      await update(done, { prune: undefined }),
+      await update(done, {}, { failWritesMatching: '.last-update.json' }),
+    ];
+    expect(runs.map(({ named }) => named)).toEqual([1, 0, 0, 0, 0]);
   });
 });

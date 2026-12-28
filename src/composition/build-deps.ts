@@ -873,18 +873,18 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     recorded: texts.settleTold,
     prune,
     pruneView: PRUNE_VIEW,
+    named: moves.named,
   });
   const runSync: UpdateWhenStale = async (input) => {
     repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune), ledger.canDelete);
     const outcome = await updateWhenStale(input);
     return withUnwrittenPages(outcome, await endTexts());
   };
-  const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
+  const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile, named: moves.named });
   const runPrune: RunPrune = async (input) => {
     start();
     warnOfZone();
     const pruned = await pruneAlone(input);
-    if (pruned.ok && !input.dryRun) await moves.named();
     const stuck = await endTexts();
     if (!pruned.ok || stuck === 0) return pruned;
     return ok([...pruned.value, { source: 'pages', pruned: 0, kept: 0, bytes: 0, stuck, lines: [] }]);

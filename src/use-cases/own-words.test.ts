@@ -268,3 +268,54 @@ describe('a file of which nobody knows, when the person asks to delete it too', 
     expect(await words.judge(copyAt('2026-09-10'))).toBe('changed');
   });
 });
+
+describe('a copy that is known to be changed', () => {
+  const [older, newer] = ['kb/_archive/2026-09-10/a.md', 'kb/_archive/2026-09-12/a.md'];
+
+  it('does not go for the same text in a copy of which nobody knows, or in one of this tool', async () => {
+    const { texts, words } = await over({ [older]: 'mine', [newer]: 'mine' });
+    await texts.wrote(older, 'one');
+    expect([await words.judge(older), await words.judge(newer)]).toEqual(['changed', 'unknown']);
+    await texts.wrote(newer, 'mine');
+    expect([await words.judge(older), await words.judge(newer)]).toEqual(['changed', 'own']);
+  });
+
+  it('goes for a copy that is known to be changed too, and for one that a prune kept', async () => {
+    const { texts, words } = await over({ [older]: 'mine', [newer]: 'mine' });
+    for (const path of [older, newer]) await texts.wrote(path, 'one');
+    expect([await words.judge(older), await words.judge(newer)]).toEqual(['own', 'changed']);
+
+    const kept = await over({ [older]: 'mine', 'kb/_archive/kept-2/a.md': 'mine' });
+    await kept.texts.wrote(older, 'one');
+    expect(await kept.words.judge(older)).toBe('own');
+  });
+});
+
+describe('the look over many old copies', () => {
+  it('lists the archive one time and reads each copy at most twice', async () => {
+    const days = Array.from({ length: 28 }, (_, at) => `kb/_archive/2026-09-${String(at + 1).padStart(2, '0')}/a.md`);
+    const reads: string[] = [];
+    const { words, lists } = await over(Object.fromEntries(days.map((path) => [path, `text of ${path}`])), (files) => ({
+      ...files,
+      readText: async (path) => {
+        reads.push(path);
+        return files.readText(path);
+      },
+    }));
+    for (const path of days) expect(await words.judge(path)).toBe('unknown');
+
+    expect(lists()).toBe(1);
+    expect(Math.max(...days.map((path) => reads.filter((one) => one === path).length))).toBeLessThanOrEqual(2);
+  });
+
+  it('sees what a sync changed when it looks again, with the files that the prune listed', async () => {
+    const [older, newer] = ['kb/_archive/2026-09-10/a.md', 'kb/_archive/2026-09-12/a.md'];
+    const { files, words } = await over({ [older]: 'same', [newer]: 'other' });
+    expect(await words.judge(older)).toBe('unknown');
+    files.written.set(newer, 'same');
+    words.lookAgain();
+    expect(await words.judge(older)).toBe('own');
+    words.lookAgain([older]);
+    expect(await words.judge(older)).toBe('unknown');
+  });
+});
