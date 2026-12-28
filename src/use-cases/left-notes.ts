@@ -1,8 +1,11 @@
 import { NEW_NOTES_FILE, asCompared, isBesideOneOf, isWaitingStill, namesInRecord, newNoteLine, parseNewNotes, sourceFolderOf } from '../domain/new-notes.ts';
 import type { LeftNotes, NewNote } from '../domain/new-notes.ts';
+import { movedAsideLine, parseMovedAside } from '../domain/moved-aside.ts';
 import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
+import { createBringBack } from './bring-back.ts';
+import type { BroughtBack } from './bring-back.ts';
 import type { Files, FilesError, RemoveFile } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { SetAside } from './put-aside.ts';
@@ -15,6 +18,7 @@ export type LeftNotesDeps = {
   readonly records: Pick<Files, 'readText'>;
   readonly remove: RemoveFile;
   // Moves files under the archive.
+  readonly move: Files['move'];
   readonly setAside: (paths: ReadonlyArray<string>) => Promise<SetAside>;
   // This text is the tool's own, so its copy under the archive is one too.
   readonly isOwn: (path: string, content: Content) => Promise<void>;
@@ -45,7 +49,7 @@ type Left = { readonly path: string; readonly content: Content };
 export type SettleLeft = (now: Seen, run: SourceRun, covers: (path: string) => boolean) => Promise<LeftNotes>;
 
 // Looks after a source at the lines that the list has for it: which of the files that a run was about to make have no item now.
-export const createLeftNotes = ({ disk, records, remove, setAside, isOwn, today, logger, kbRoot }: LeftNotesDeps): SettleLeft => {
+export const createLeftNotes = ({ disk, records, remove, move, setAside, isOwn, today, logger, kbRoot }: LeftNotesDeps): SettleLeft => {
   const list = `${kbRoot}/${NEW_NOTES_FILE}`;
   const inKb = (path: string): string => path.slice(kbRoot.length + 1);
 
@@ -90,7 +94,7 @@ export const createLeftNotes = ({ disk, records, remove, setAside, isOwn, today,
     return { own, changed, unread };
   };
 
-  type Settled = LeftNotes & { readonly keeps: ReadonlyArray<NewNote> };
+  type Settled = Omit<LeftNotes, 'back'> & { readonly keeps: ReadonlyArray<NewNote> };
 
   // A file beside a note that stays, stays with it.
   const moveLeft = async ({ keeps, unnamed, names }: Judged): Promise<Settled> => {
@@ -107,23 +111,38 @@ export const createLeftNotes = ({ disk, records, remove, setAside, isOwn, today,
     };
   };
 
-  const save = async (lines: ReadonlyArray<NewNote>): Promise<void> => {
-    const saved = lines.length === 0 ? await remove(list) : await disk.writeText(list, lines.map(newNoteLine).join(''));
+  const save = async (next: string): Promise<void> => {
+    const saved = next === '' ? await remove(list) : await disk.writeText(list, next);
     if (!saved.ok) logger.warn('new-notes.unsaved', { cause: saved.error.kind });
+  };
+
+  const bringBack = createBringBack({ disk, move, namesIn, kbRoot });
+
+  // The moves of this source are looked at also when it was not read completely: its record and the disk say all of it.
+  const settleMoves = async (text: string, { source, folders }: Seen): Promise<BroughtBack> => {
+    const moves = parseMovedAside(text).filter((line) => isWaitingStill(line, today()));
+    const { back, waits } = await bringBack(
+      moves.filter((line) => line.source === source),
+      folders
+    );
+    return { back, waits: [...moves.filter((line) => line.source !== source), ...waits] };
   };
 
   return async (now, run, covers) => {
     const text = await disk.readText(list);
-    if (!text.ok) return { moved: [], stayed: [] };
+    if (!text.ok) return { moved: [], stayed: [], back: [] };
+    const { back, waits } = await settleMoves(text.value, now);
+    // While a file of the source is not back in its place, a left note can be all that its item has.
+    const isSure = isWhole(run) && !waits.some((line) => line.source === now.source);
     const lines = parseNewNotes(text.value).filter((line) => isWaitingStill(line, today()));
     // Another source made a file at this place too: then it is the one to say whose it is.
     const isTaken = ({ path }: NewNote): boolean => lines.some((line) => line.path === path && line.source !== now.source);
     const isMine = (line: NewNote): boolean => now.folders.size > 0 && line.source === now.source && covers(line.path);
     const own = lines.filter((line) => isMine(line) && !isTaken(line));
-    const left = await moveLeft(await judge(own, now, isWhole(run)));
+    const left = await moveLeft(await judge(own, now, isSure));
     const keeps = [...lines.filter((line) => !isMine(line)), ...left.keeps];
-    const next = keeps.map(newNoteLine).join('');
-    if (next !== text.value) await save(keeps);
-    return { moved: left.moved, stayed: left.stayed };
+    const next = [...keeps.map(newNoteLine), ...waits.map(movedAsideLine)].join('');
+    if (next !== text.value) await save(next);
+    return { moved: left.moved, stayed: left.stayed, back };
   };
 };
