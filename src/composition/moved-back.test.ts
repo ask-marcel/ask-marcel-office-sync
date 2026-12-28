@@ -166,3 +166,45 @@ describe('a chat that is not in the list any more after a run that was killed', 
     expect(kills).toBeGreaterThan(2);
   });
 });
+
+describe('a note that comes back from the archive', () => {
+  const asked = ASKED['notebook'] ?? {};
+  const NOTE = 'kb/OneNote/Notes/Meetings/Kick-off.md';
+
+  // A run that renames the page and is killed right after the old note went to the archive.
+  const movedAside = async (): Promise<{ readonly disk: FilesFake; readonly aside: string }> => {
+    const first = await firstCopy(asked);
+    for (let most = 1; most < 20; most += 1) {
+      const disk = withFolders(copyOf(first));
+      await runOn(disk, { day: '2026-09-11', end: ' new' }, asked, killedAfter(disk, most).files).catch(() => undefined);
+      const [aside] = archivedIn(disk);
+      if (aside !== undefined) return { disk, aside };
+    }
+    throw new Error('never moved');
+  };
+
+  it('has the words that somebody wrote into it there, and the next version keeps a copy of them', async () => {
+    const { disk, aside } = await movedAside();
+    const mine = `${disk.written.get(aside) ?? ''}\nAsk Ben.\n`;
+    disk.written.set(aside, mine);
+
+    const { shown } = await runOn(disk, BEFORE, asked);
+    expect([disk.written.get(NOTE), disk.written.has(aside)]).toEqual([mine, false]);
+    expect(shown).toContain(`Back in place: ${NOTE}.`);
+
+    await runOn(disk, { day: '2026-09-13' }, asked);
+    expect(disk.written.get(NOTE)).not.toContain('Ask Ben.');
+    expect(archivedIn(disk).map((path) => disk.written.get(path))).toContain(mine);
+  });
+
+  it('writes over nothing that stands at its place, and stays in the archive then', async () => {
+    const { disk, aside } = await movedAside();
+    const old = disk.written.get(aside);
+    disk.written.set(NOTE, 'My own page.');
+
+    const { shown } = await runOn(disk, BEFORE, asked);
+
+    expect([disk.written.get(NOTE), disk.written.get(aside)]).toEqual(['My own page.', old]);
+    expect(shown).not.toContain('Back in place');
+  });
+});
