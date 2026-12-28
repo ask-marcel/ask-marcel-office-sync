@@ -149,6 +149,8 @@ export type SourceRun = {
   readonly notes: RunNotes;
   // A line for the reader that no count says, shown under the counts of the source.
   readonly remark?: string;
+  // The cards of a plan whose details were read for the day alone, and those with a new text that the card did not tell of.
+  readonly dayReads?: { readonly read: number; readonly untold: number };
   // The libraries or channels Microsoft refused to list, with the status it gave. Absent when none.
   readonly refusedParts?: ReadonlyArray<RefusedPart>;
   // The copies of the notes in which somebody may have written. Absent when none.

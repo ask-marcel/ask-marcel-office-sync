@@ -51,12 +51,12 @@ const NAMED = [{ path: 'Card a', reason: 'Graph is busy' }];
 const noteOf = (id: string): string => `kb/Planner/Offsite 2026/To do/Card ${id}.md`;
 
 describe('a Planner card whose details were refused in three runs', () => {
-  it('is not asked for again on the same day, and the other cards are', async () => {
+  it('is not asked for again on the same day, and neither are the other cards, which were read on that day', async () => {
     const files = await givenUp(['a', 'b'], ['a']);
 
     const later = await planRun(files, '2026-09-12T12:00:00Z', ['a', 'b'], ['a']);
 
-    expect(later.asked).toEqual(['b']);
+    expect(later.asked).toStrictEqual([]);
     expect(later.summary.failed).toBe(0);
     expect(later.notes.gaveUp).toBeUndefined();
     expect(later.notes.givenUp).toEqual(NAMED);
@@ -72,7 +72,7 @@ describe('a Planner card whose details were refused in three runs', () => {
     expect(first.withoutWaits).toBe(1);
     expect(first.summary.failed).toBe(1);
     expect(first.notes.gaveUp).toEqual(NAMED);
-    expect(second.asked).toEqual(['b']);
+    expect(second.asked).toStrictEqual([]);
     expect(second.summary.failed).toBe(0);
   });
 
