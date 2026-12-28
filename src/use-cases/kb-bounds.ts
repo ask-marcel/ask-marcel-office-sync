@@ -1,6 +1,7 @@
 import type { Result } from '../domain/result.ts';
 import { err } from '../domain/result.ts';
 import type { Files, FilesError, RemoveFile } from './ports/files.ts';
+import { writeThen } from './write-then.ts';
 
 // A path names a place inside the knowledge base when it is the folder itself or starts with it and a
 // slash, and when no segment after the folder climbs back out: `kb-old/` sits beside `kb/`, and `..`
@@ -25,6 +26,11 @@ export const withinKb = (files: Files, kbRoot: string): Files => ({
   exists: async (path) => (inside(kbRoot, path) ? files.exists(path) : unreadable(kbRoot, path)),
   writeText: async (path, content) => (inside(kbRoot, path) ? files.writeText(path, content) : unwritable(kbRoot, path)),
   writeBytes: async (path, bytes) => (inside(kbRoot, path) ? files.writeBytes(path, bytes) : unwritable(kbRoot, path)),
+  writeAfter: async (path, content, ready) => {
+    if (inside(kbRoot, path)) return writeThen(files, path, content, ready);
+    await ready;
+    return unwritable(kbRoot, path);
+  },
   move: async (from, to) => {
     const stray = [from, to].find((path) => !inside(kbRoot, path));
     return stray === undefined ? files.move(from, to) : unwritable(kbRoot, stray);
