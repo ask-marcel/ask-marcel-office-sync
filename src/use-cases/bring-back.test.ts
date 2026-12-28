@@ -66,6 +66,22 @@ describe('a file that a stopped run moved under the archive', () => {
     for (const over of worlds) expect(await bring(disk, [FIRST], over)).toEqual({ back: [], waits: [FIRST] });
   });
 
+  it('waits when the disk says that it is in the archive, and not what is at its place', async () => {
+    const disk = heldAside(FIRST);
+    const exists: FilesFake['exists'] = async (path) => (path === 'kb/People/a.md' ? { ok: false, error: { kind: 'read-failed', path, message: 'busy' } } : disk.exists(path));
+    expect(await bring(disk, [FIRST], { disk: { exists } })).toEqual({ back: [], waits: [FIRST] });
+    expect(disk.moves).toStrictEqual([]);
+  });
+
+  it('is alone also when a file with another name was moved too', async () => {
+    const other = moveTo('2026-09-10', 'People/b.md');
+    const isOfStop = async (): Promise<boolean> => {
+      throw new Error('asked for a path that was moved one time');
+    };
+    const { back } = await bring(heldAside(FIRST, other), [FIRST, other], { isOfStop, namesIn: async () => new Set([FIRST.path, other.path]) });
+    expect(new Set(back)).toEqual(new Set([FIRST.path, other.path]));
+  });
+
   it('reads no record when there is no line', async () => {
     const namesIn: BringBackDeps['namesIn'] = async () => {
       throw new Error('read');
