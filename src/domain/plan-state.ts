@@ -31,7 +31,20 @@ export type TaskRecord = {
   readonly marks?: Marks;
   readonly unnamed?: ReadonlyArray<string>;
   readonly unlabelled?: true;
+  // What the last good read of its details is good for: the card as it was then, the version of the details, and the day. Absent from a
+  // state of version 0.5.0 or older.
+  readonly seen?: SeenDetails;
 };
+
+export type SeenDetails = { readonly card: string; readonly details: string; readonly asked: string };
+
+// The version of a card, its days as this run reads them, and what it says of its details.
+const cardMark = (task: PlanTask): string => contentMark([task.etag, task.start, task.due, task.completed, task.shows]);
+
+export const seenDetails = (task: PlanTask, details: Pick<TaskDetails, 'etag'>, day: string): SeenDetails => ({ card: cardMark(task), details: details.etag, asked: day });
+
+// Whether the details that were read last still stand for this card. A change of a text in them alone can leave the card as it is.
+export const showsNoChange = (seen: SeenDetails, task: PlanTask): boolean => seen.card === cardMark(task);
 
 // What a change row of a task compares: its progress, its due day, its bucket, and the rest of what
 // its note shows. Its place in the order of its bucket is not on the note.
@@ -95,6 +108,12 @@ const readString = (record: Record<string, unknown>, key: string): string | unde
   return typeof value === 'string' ? value : undefined;
 };
 
+const seenIn = (raw: unknown): { readonly seen?: SeenDetails } => {
+  if (!isRecord(raw)) return {};
+  const [card, details, asked] = [readString(raw, 'card'), readString(raw, 'details'), readString(raw, 'asked')];
+  return card === undefined || details === undefined || asked === undefined ? {} : { seen: { card, details, asked } };
+};
+
 const recordOf = (entry: Record<string, unknown>): TaskRecord => {
   const marks = parseMarks(entry['marks']);
   const unnamed = Array.isArray(entry['unnamed']) ? entry['unnamed'].filter((id) => typeof id === 'string') : [];
@@ -105,6 +124,7 @@ const recordOf = (entry: Record<string, unknown>): TaskRecord => {
     ...(marks === undefined ? {} : { marks }),
     ...(unnamed.length === 0 ? {} : { unnamed }),
     ...(entry['unlabelled'] === true ? { unlabelled: true } : {}),
+    ...seenIn(entry['seen']),
   };
 };
 
