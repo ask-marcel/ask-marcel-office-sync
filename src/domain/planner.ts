@@ -25,7 +25,11 @@ export type PlanTask = {
   readonly labels: ReadonlyArray<string>;
   readonly createdBy: string;
   readonly etag: string;
+  // What the card says of its details, which it can say anew with no other change.
+  readonly shows?: CardShows;
 };
+
+export type CardShows = { readonly hasDescription?: boolean; readonly checklist?: number; readonly open?: number; readonly references?: number };
 
 export type ChecklistItem = { readonly text: string; readonly done: boolean };
 
@@ -52,6 +56,11 @@ const textOf = (value: unknown, key: string): string => readString(value, key) ?
 const readNumber = (value: Record<string, unknown>, key: string): number | undefined => {
   const found = value[key];
   return typeof found === 'number' ? found : undefined;
+};
+
+const countIn = (value: Record<string, unknown>, key: string, name: keyof CardShows): CardShows => {
+  const count = readNumber(value, key);
+  return count === undefined ? {} : { [name]: count };
 };
 
 const ETAG = '@odata.etag';
@@ -88,6 +97,16 @@ const labelKeysOf = (raw: unknown): ReadonlyArray<string> =>
         .toSorted((left, right) => categoryNumber(left) - categoryNumber(right))
     : [];
 
+const showsOf = (raw: Record<string, unknown>): { readonly shows?: CardShows } => {
+  const shows: CardShows = {
+    ...(typeof raw['hasDescription'] === 'boolean' ? { hasDescription: raw['hasDescription'] } : {}),
+    ...countIn(raw, 'checklistItemCount', 'checklist'),
+    ...countIn(raw, 'activeChecklistItemCount', 'open'),
+    ...countIn(raw, 'referenceCount', 'references'),
+  };
+  return Object.keys(shows).length === 0 ? {} : { shows };
+};
+
 // `zone` is the one the run counts its days in.
 export const parsePlanTask = (raw: unknown, zone = 'UTC'): PlanTask | undefined => {
   const id = readString(raw, 'id');
@@ -109,6 +128,7 @@ export const parsePlanTask = (raw: unknown, zone = 'UTC'): PlanTask | undefined 
     labels: labelKeysOf(raw['appliedCategories']),
     createdBy: textOf(isRecord(raw['createdBy']) ? raw['createdBy']['user'] : undefined, 'displayName'),
     etag: textOf(raw, ETAG),
+    ...showsOf(raw),
   };
 };
 
@@ -197,5 +217,5 @@ export const labelsOf = (task: PlanTask, names: LabelNames): ReadonlyArray<strin
 
 // The labels count by name, so renaming one rewrites the pages that carry it; a task that carries
 // none keeps the fingerprint it always had.
-export const taskFingerprint = (task: PlanTask, details: TaskDetails, labels: ReadonlyArray<string>): string =>
+export const taskFingerprint = (task: PlanTask, details: Pick<TaskDetails, 'etag'>, labels: ReadonlyArray<string>): string =>
   labels.length === 0 ? `${task.etag} ${details.etag}` : `${task.etag} ${details.etag} ${labels.join(', ')}`;
