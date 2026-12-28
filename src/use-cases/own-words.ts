@@ -4,7 +4,6 @@ import { KEPT_FOLDER, KEPT_PAGE, archivePlaceOf, keptFolders, keptPage, newerPla
 import { isLeftover } from '../domain/leftover-file.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
-import { sameBytes } from '../domain/steady-write.ts';
 import type { NoteTexts, Whose } from './note-texts.ts';
 import type { Files, FilesError, RemoveFile } from './ports/files.ts';
 
@@ -31,7 +30,7 @@ export type OwnWordsDeps = {
   readonly kbRoot: string;
 };
 
-const isSame = (one: Content, other: Content): boolean => (typeof one === 'string' || typeof other === 'string' ? one === other : sameBytes(one, other));
+const isSame = (one: Content, other: Content): boolean => contentCode(one) === contentCode(other);
 
 export const createOwnWords = ({ files, texts, kbRoot }: OwnWordsDeps): OwnWords => {
   const going = new Set<string>();

@@ -66,6 +66,34 @@ describe('a prune of an old copy in the archive', () => {
     expect(archived(files)).toEqual([other]);
   });
 
+  it('names a day folder as one when each copy in it can go', async () => {
+    const { files } = await withDeleted('');
+    const table = `${DAY}/Mailbox/_agenda.csv`;
+    files.written.set(table, '1,2');
+    files.written.set('kb/Mailbox/_agenda.csv', '1,2');
+    const { shown } = await prune(files, { dryRun: true });
+
+    expect(shown).toContain('  prune  _archive/2026-09-12 (moved aside on 2026-09-12)');
+    expect(shown).toContain('_archive: 1 to prune, 0 kept by a rule');
+  });
+
+  it('keeps the copy that an update made since somebody had written in the note, and deletes the one beside it', async () => {
+    const files = await wholeCopy();
+    await choose(files, { todoListId: 'l2', groupId: 'g2' });
+    const thread = [...files.written.keys()].find((path) => path.includes('/Group inboxes/') && path.endsWith('.md') && files.written.get(path)?.includes('# Other')) ?? '';
+    const held = `${files.written.get(thread) ?? ''}\nAsk Ben.\n`;
+    files.written.set(thread, held);
+    await updateSaying(files, { edited: '2026-09-11T12:00:00Z', noTasks: true }, '2026-09-12T10:00:00Z');
+    const copy = thread.replace('kb/', `${DAY}/`);
+    expect(files.written.get(copy)).toBe(held);
+    expect(archived(files).length).toBeGreaterThan(1);
+    const { shown } = await prune(files);
+
+    expect(archived(files)).toEqual([copy]);
+    expect(shown).toMatch(/^_archive: \d+ pruned, 0 kept by a rule, .* freed, 1 changed by hand and kept \(/m);
+    expect(shown).not.toContain('nobody knows');
+  });
+
   it('leaves a day folder of the keep list whole, also when its copies are judged one by one', async () => {
     const { files, copy } = await withDeleted('');
     const other = `${DAY}/Mailbox/threads/t1/a.md`;
