@@ -763,7 +763,7 @@ kb/
                                     changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
-  .new-notes.jsonl                  notes that a run is making and that no record names yet (see Re-running);
+  .new-notes.jsonl                  notes that a run makes or moves aside and that no record knows yet (see Re-running);
                                     it is gone after a run that got everything
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
@@ -2571,13 +2571,19 @@ The line waits while the source is not read completely. That is so when:
 - the list of the threads of a group, or the lists of the members of all teams, name nothing;
 - the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again.
 
-After 60 days the line goes and the note stays: delete it by hand. In these cases a note or a file can stay too:
+A run that is stopped can also have moved an old note to `_archive/`, to make room for the next one. When the item is then again
+as it was, for example under its old name, no run would write the note again. So ask-marcel-office-sync writes a line before such a
+move too. The next run of the source puts the note back when the record still names it and nothing is in its place, and the
+screen says so. This asks Microsoft nothing. A note that you delete or move by hand has no such line: it stays away until its item
+changes, as before. A note that a prune deleted does not come back either.
+
+After 60 days a line goes, and the note stays where it is: delete a left one by hand. In these cases a note or a file can stay too:
 
 - A file beside a note, such as an attachment, stays while its note stays or is in use.
 - When a run was stopped two times at the same note, its attachment can stay. The screen names it.
 - A note whose name differs from one in use only in capitals stays, and no line names it.
 - When a channel of a team gets another name before its first record was saved, its note stays.
-- A version before 0.6.0 wrote no such line, so what it left is not found.
+- A version before 0.6.0 wrote no such line, so what it left, or moved to `_archive/`, is not found.
 
 A library of a site, a OneDrive and a Loop workspace need no line: they save their list of work first.
 
