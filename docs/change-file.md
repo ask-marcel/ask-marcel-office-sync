@@ -514,8 +514,9 @@ folder of `kb/_archive/`, or an item of `kb/Picked/`.
 | `what` | `[]` |
 | `who` | `unknown` |
 | `when` | `null`. The prune is not a change in Microsoft 365. |
-| `path` | The note before the delete, relative to `kb/`. For a day folder of the archive, the folder (`_archive/2026-10-13`). For a mail conversation of `Picked/`, its folder. |
-| `previous_path`, `archive_path` | `null`. A pruned unit does not go to `_archive/`. |
+| `path` | The note before the delete, relative to `kb/`. For a day folder of the archive, the folder (`_archive/2026-10-13`), or the copy when other copies in this folder stay. For a mail conversation of `Picked/`, its folder. |
+| `previous_path` | `null` |
+| `archive_path` | `null`, except for a note that somebody changed: the prune moved it there, for example to `_archive/kept/Mailbox/threads/...`, and deleted the other files of its unit. |
 | `thread_id` | Only in a row of the mailbox or of a group inbox: the key of the thread, as in the other thread rows. |
 | `group_id` | Only in a row of a group inbox: the Graph id of the group. |
 | `team_id`, `channel_id` | Only in a row of a team: the Graph ids of the team and of the channel of the post. |
@@ -531,10 +532,11 @@ folder of `kb/_archive/`, or an item of `kb/Picked/`.
 | `notebook` | The name of the notebook | The Graph id of the page |
 | `site` | The name of the site, also for a OneDrive and a Loop workspace | The Graph id of the item |
 | `todo`, `plan` | The name of the list or the title of the plan | The Graph id of the task |
-| `archive` | `_archive` | The name of the day folder, for example `2026-10-13-2` |
+| `archive` | `_archive` | The name of the day folder, for example `2026-10-13-2`, or this name and the path of one copy when other copies in the folder stay |
 | `picked` | `Picked` | The path under `kb/Picked/`, for example `Files/<Site>/<Library>/QBR.pptx.md` |
 
-- The three fields `source_kind`, `source` and `key` are the fields of a line of `--prune-keep-list`.
+- The three fields `source_kind`, `source` and `key` are the fields of a line of `--prune-keep-list`. For the archive, a line names a
+  day folder, never one copy in it.
 - The row is on disk before the state that drops the unit. A prune that is killed before it saves
   the state gives the same rows again at the next prune.
 - A dry run writes no row.
@@ -569,6 +571,7 @@ at the start of the run and closes it at the end. The mailbox
 | `last_run` | The start time of the last run that got to the end: an `update`, a named run, or a sync from the picker that ran one source or more. A stopped or killed run does not change it. |
 | `problems` | `unwritten`, only when the last full `update` could not write all the rows of its `problems.jsonl` (see [problems-file.md](problems-file.md)). Otherwise the field is not there. A named run keeps it. |
 | `changed_notes` | `count` and `folders`: how many notes the run in `last_run` copied because somebody may have written in them (a note that was not as the run before had recorded it, or that a repair wrote again), and the folders of the copies under the knowledge base. Not there when there was none. |
+| `kept_notes` | `count` and `folders`: how many old files the prune of the run in `last_run` moved out of the copy and did not delete, because somebody had changed them. Absent when there was none, and after a run with no prune. |
 
 A named run keeps the `at` of the last full update. Thus a named run does not make a later
 `update --max-age` skip the sources that the named run did not sync.
