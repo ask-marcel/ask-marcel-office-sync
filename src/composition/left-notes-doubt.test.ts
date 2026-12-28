@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
-import { ASKED, EVERY, LIST, archivedIn, emptyDisk, linesOf, notesIn, runOn } from '../test-helpers/left-notes-world.ts';
+import { ASKED, EVERY, LEFT_OR_BACK, LIST, archivedIn, emptyDisk, linesOf, notesIn, runOn } from '../test-helpers/left-notes-world.ts';
 import type { Turn } from '../test-helpers/left-notes-world.ts';
 import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
@@ -63,7 +63,7 @@ describe('a note that a stopped run left', () => {
     );
     const rows = [...disk.written].filter(([path]) => path.endsWith('/changes.jsonl')).map(([, rowsOf]) => rowsOf);
     expect(rows.join('')).not.toContain('removed');
-    expect((await runOn(disk, { ...CHANGED, day: '2026-09-13' }, TODO)).shown).not.toContain('stopped run');
+    expect((await runOn(disk, { ...CHANGED, day: '2026-09-13' }, TODO)).shown).not.toMatch(LEFT_OR_BACK);
   });
 
   it('stays when somebody wrote in it, and is named once', async () => {
@@ -267,7 +267,7 @@ describe('a disk that refuses', () => {
   it('the move: the note stays, and the next run moves it', async () => {
     const disk = fresh(TODO_LEFT);
     const { shown } = await runOn(disk, CHANGED, TODO, { ...disk, move: async (_, to) => ({ ok: false, error: { kind: 'write-failed', path: to, message: 'busy' } }) });
-    expect(shown).not.toContain('stopped run');
+    expect(shown).not.toMatch(LEFT_OR_BACK);
     expect(notesIn(disk)).toContain(OLD);
 
     await runOn(disk, { ...CHANGED, day: '2026-09-13' }, TODO);

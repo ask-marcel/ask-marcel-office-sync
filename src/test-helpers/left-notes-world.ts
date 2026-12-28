@@ -228,6 +228,9 @@ export const emptyDisk = (): FilesFake => withFolders(createFilesFake());
 
 export const LIST = 'kb/.new-notes.jsonl';
 
+// What each sentence on the screen says of a file that was left, or that is back in its place.
+export const LEFT_OR_BACK = /no item has any more|its source still has/;
+
 export const linesOf = (disk: FilesFake): ReadonlyArray<string> => (disk.written.get(LIST) ?? '').split('\n').filter((line) => line !== '');
 
 // The files of the items in the copy, with neither the archive nor what the tool keeps for itself.
