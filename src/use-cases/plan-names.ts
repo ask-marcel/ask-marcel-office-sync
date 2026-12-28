@@ -18,7 +18,10 @@ import type { PlanReader, PlanReaderError } from './ports/plan-reader.ts';
 // label, named as failed, and put right by the first run that can read it. A name refused in three runs is
 // asked for once a day, with one question and no wait.
 
-type NamesDeps = { readonly reader: PlanReader; readonly files: Files; readonly logger: Logger; readonly lastTries?: LastTries };
+type NamesDeps = { readonly reader: PlanReader; readonly files: Files; readonly logger: Logger; readonly lastTries?: LastTries; readonly answers?: NameAnswers };
+
+// What Microsoft said of each person in this run, for the next plans of it. A busy service said nothing.
+export type NameAnswers = Map<string, Result<string, PlanReaderError>>;
 
 // `known` is false when no run could read the names, now or before. `reason` is there when this run asked for
 // them in vain.
@@ -52,32 +55,56 @@ export const labelsOfPlan = async (deps: NamesDeps, plan: Plan, state: PlanState
 
 // `names` holds each person a run could name, now or before; `unnamed` each one still shown by id because
 // the read was refused, with the reason, or with none when this run did not ask. A person Graph no longer has is in neither: the id is all there is.
-export type People = { readonly names: ReadonlyMap<string, string>; readonly unnamed: ReadonlyMap<string, string | undefined> };
+// `asked`: the day on which Microsoft last answered for each one, with a name or that there is none.
+export type People = {
+  readonly names: ReadonlyMap<string, string>;
+  readonly unnamed: ReadonlyMap<string, string | undefined>;
+  readonly asked?: ReadonlyMap<string, string>;
+};
+
+const nameOf = async ({ reader, answers }: NamesDeps, id: string, day: string): Promise<Result<string, PlanReaderError>> => {
+  const key = `${day} ${id}`;
+  const before = answers?.get(key);
+  if (before !== undefined) return before;
+  const read = await reader.userName(id);
+  if (read.ok || read.error.kind === 'permanent') answers?.set(key, read);
+  return read;
+};
 
 const inWindows = async (ids: ReadonlyArray<string>, size: number, each: (id: string) => Promise<void>): Promise<void> => {
   for (let at = 0; at < ids.length; at += size) await Promise.all(ids.slice(at, at + size).map(each));
 };
 
-// The people behind the assignee ids, each asked once a run.
-export const peopleOfPlan = async (deps: NamesDeps, tasks: ReadonlyArray<PlanTask>, concurrency: number, state: PlanState, today: string): Promise<People> => {
+// The people behind the assignee ids, each asked once a day for all plans of a run. One that was refused is asked by the next run too.
+export const peopleOfPlan = async (deps: NamesDeps, tasks: ReadonlyArray<PlanTask>, concurrency: number, state: PlanState, today: string, day: string): Promise<People> => {
   const held = peopleHeld(state.names);
   const names = new Map<string, string>();
+  const asked = new Map<string, string>();
   const unnamed = new Map<string, string | undefined>();
   // Those out of tries come last, the longest waiting first.
   const ids = lastTriesLast([...new Set(tasks.flatMap((task) => task.assigneeIds))], (id) => lastAsked(state.retry?.[personKey(id)], UNREAD));
-  await inWindows(ids, concurrency, async (id) => {
-    const read = await askedFor(deps, state, personKey(id), today, async () => deps.reader.userName(id));
+  const isKnown = (id: string): boolean => state.names?.asked?.[id] === day;
+  for (const id of ids.filter(isKnown)) {
+    asked.set(id, day);
+    const name = held.get(id);
+    if (name !== undefined) names.set(id, name);
+  }
+  const toAsk = ids.filter((id) => !isKnown(id));
+  await inWindows(toAsk, concurrency, async (id) => {
+    const read = await askedFor(deps, state, personKey(id), today, async () => nameOf(deps, id, day));
     if (read === undefined) {
       unnamed.set(id, undefined);
       return;
     }
     const before = held.get(id);
     if (!read.ok) deps.logger.warn('assignee.unnamed', { user: id, cause: read.error.kind });
+    // One that Microsoft gives no name for can have one soon, so the next run asks again.
+    if (read.ok ? read.value !== id : notFound(read.error)) asked.set(id, day);
     if (read.ok) names.set(id, read.value);
     else if (before !== undefined) names.set(id, before);
     else if (!notFound(read.error)) unnamed.set(id, `${read.error.kind}: ${read.error.message}`);
   });
-  return { names, unnamed };
+  return { names, unnamed, asked };
 };
 
 // The names this run asked for in vain, for the ledger: one line for each person, under the first card that has

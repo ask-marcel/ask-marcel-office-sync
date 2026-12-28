@@ -87,12 +87,12 @@ describe.each(NAMES)('$what, refused in three runs', ({ id, note, other, shown }
   const refusing: Asking = { cards: [card(['u-sam'])], refused: [id] };
   const answering: Asking = { ...refusing, refused: [] };
 
-  it('is not asked for again on the same day, stays in the report, and the other names are asked for', async () => {
+  it('is not asked for again on the same day, stays in the report, and of the other names only the labels are asked for', async () => {
     const files = await givenUp(refusing);
 
     const later = await planRun(files, '2026-09-12T12:00:00Z', refusing);
 
-    expect(later.asked).toEqual([other]);
+    expect(later.asked).toEqual(other === LABELS ? [LABELS] : []);
     expect(later.summary).toMatchObject({ converted: 0, failed: 0 });
     expect(later.notes.gaveUp).toBeUndefined();
     expect(later.notes.givenUp).toEqual(note);
@@ -108,7 +108,7 @@ describe.each(NAMES)('$what, refused in three runs', ({ id, note, other, shown }
     expect(first.withoutWaits).toBe(1);
     expect(first.summary.failed).toBe(1);
     expect(first.notes.gaveUp).toEqual(note);
-    expect(second.asked).toEqual([other]);
+    expect(second.asked).toEqual(other === LABELS ? [LABELS] : []);
     expect(second.summary.failed).toBe(0);
   });
 

@@ -13,6 +13,7 @@ import {
   planRootName,
   planTaskFiles,
   planTaskMarks,
+  seenDetails,
   serializePlanState,
   showsWrongDay,
   withTask,
@@ -20,7 +21,7 @@ import {
 } from '../domain/plan-state.ts';
 import type { BoardLack, PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
 import { byOrderHint, labelsOf, taskFingerprint } from '../domain/planner.ts';
-import type { Bucket, Plan, PlanTask } from '../domain/planner.ts';
+import type { Bucket, LabelNames, Plan, PlanTask } from '../domain/planner.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
@@ -40,13 +41,14 @@ import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
 import { planNames } from '../domain/plan-names.ts';
 import { boardShowsId, labelsOfPlan, owedNames, peopleOfPlan, readNames, showsId, unreadNames, withIdsShown } from './plan-names.ts';
-import type { Labels, People } from './plan-names.ts';
+import type { Labels, NameAnswers, People } from './plan-names.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
+import { dayIn } from '../domain/zoned-day.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { LastTries } from './last-tries.ts';
-import { inReadOrder, readDetails, unreadTasks } from './plan-details.ts';
-import type { DetailedRead, TaskRead } from './plan-details.ts';
+import { dayReadsOf, dueDetails, inReadOrder, readDetails, unreadTasks } from './plan-details.ts';
+import type { DayReads, DetailedRead, Due, TaskRead } from './plan-details.ts';
 import { letGo, putAside, setAside } from './put-aside.ts';
 import { NOTE_TEXTS_FILE } from '../domain/note-texts.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -85,6 +87,11 @@ export type SyncPlanDeps = {
   // How a task out of tries is asked for: one time a day, with no wait.
   readonly lastTries?: LastTries;
   readonly lastRun?: string;
+  // The zone of the days of the person. All details are read once in each of them.
+  readonly timezone?: string;
+  readonly answers?: NameAnswers;
+  // The day on which the run of this plan began: what it reads after midnight does not count for the new day.
+  readonly day?: string;
   // Where the notes are named that a one-time repair writes again.
   readonly repairs?: Pick<Repairs, 'name' | 'isNamed' | 'called'>;
 };
@@ -190,6 +197,8 @@ type Done = {
   readonly rows?: ReadonlyArray<Change>;
 };
 
+const dayOf = ({ day = '' }: SyncPlanDeps): string => day;
+
 const itemOf = (deps: SyncPlanDeps, input: SyncPlanInput, id: string): ItemOf => ({ sourceKind: 'plan', source: input.plan.title, key: id, kbRoot: deps.kbRoot });
 
 // The note put aside, and where it went under the archive when it went there.
@@ -200,7 +209,7 @@ const moveAside = async (deps: SyncPlanDeps, output: string, what: string): Prom
   return aside.moved[0]?.to;
 };
 
-type Writing = { readonly read: TaskRead; readonly planned: PlannedTask };
+type Writing = { readonly read: TaskRead; readonly planned: PlannedTask; readonly due?: Due };
 
 type DetailedWriting = { readonly read: DetailedRead; readonly planned: PlannedTask };
 
@@ -248,6 +257,7 @@ const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanSta
   const archived = before !== undefined && before.file !== planned.file ? await moveAside(deps, before.file, 'supersede') : undefined;
   const record: TaskRecord = {
     ...{ file: planned.file, fingerprint, title: read.task.title, marks: planTaskMarks(read.task, read.details, labels) },
+    seen: seenDetails(read.task, read.details, dayOf(deps)),
     ...shownWithout(read.task, names),
   };
   // Planner gives no time for a change to a task.
@@ -321,7 +331,7 @@ const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, prog
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
-const NOBODY: People = { names: new Map(), unnamed: new Map() };
+const NOBODY: People = { names: new Map(), unnamed: new Map(), asked: new Map() };
 
 // A note of another version of the card, in another place, or from before the ids were kept.
 const movedOn = (record: TaskRecord, file: string, same: boolean): boolean => !same || record.file !== file || record.marks === undefined;
@@ -346,6 +356,18 @@ const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: Labels,
       showsWrongDay(state, read.task, (task) => planTaskMarks(task, read.details, named));
     return stale && !isLeftAlone(tried, fingerprint, today);
   });
+
+// The state with the read of each task whose note is right as it is, or the same one when there is none. A note still to be written
+// has its read recorded with it.
+const withReads = (state: PlanState, entries: ReadonlyArray<Writing>, work: ReadonlyArray<Writing>, day: string): PlanState => {
+  const owing = new Set(work.map(({ read }) => read.task.id));
+  const seen = entries.filter(hasDetails).flatMap(({ read }) => {
+    const record = state.tasks[read.task.id];
+    const isRight = record !== undefined && !owing.has(read.task.id) && sameVersion(record, read);
+    return isRight ? [[read.task.id, { ...record, seen: seenDetails(read.task, read.details, day) }] as const] : [];
+  });
+  return seen.length === 0 ? state : { ...state, tasks: { ...state.tasks, ...Object.fromEntries(seen) } };
+};
 
 // The notes to write although nothing changed in Planner, such as one with a wrong day of version 0.3.0, or one that shows
 // a person by an id whose name is known now. The board is one when nothing else is on the way to it.
@@ -426,6 +448,43 @@ const writeBoard = async (
   return { lack: !names.labels.known && entries.some(({ read }) => read.task.labels.length > 0) ? 'unlabelled' : undefined, failed: [] };
 };
 
+// How many tasks are read before the state keeps that they were. A run that is killed goes on from there.
+const READS_A_SAVE = 100;
+
+type Reading = { readonly labels: Labels; readonly today: string; readonly statePath: string | undefined };
+
+// The details of the tasks that need them now, or that no run of this day has read.
+const readCards = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanState, placed: ReadonlyArray<PlannedTask>, reading: Reading): Promise<ReadonlyArray<Writing>> => {
+  const { labels, today, statePath } = reading;
+  const day = dayOf(deps);
+  const asked = { state, day, labels: namesOf(labels) };
+  const ordered = inReadOrder(placed, state.retry).map((planned) => ({ planned, due: dueDetails(asked, planned) }));
+  const toRead = ordered.filter(({ due }) => due !== undefined);
+  const read = new Map<string, TaskRead>();
+  let kept = state;
+  for (let at = 0; at < toRead.length; at += READS_A_SAVE) {
+    const entries = await inWindows(toRead.slice(at, at + READS_A_SAVE), input.concurrency, async ({ planned }): Promise<Writing> => ({
+      read: await readDetails(deps, state.retry, planned.task, today),
+      planned,
+    }));
+    for (const entry of entries) read.set(entry.planned.task.id, entry.read);
+    const next = withReads(kept, entries, owed(state, entries, labels, today), day);
+    if (statePath === undefined || next === kept || at + READS_A_SAVE >= toRead.length) continue;
+    kept = next;
+    const saved = await deps.files.writeText(statePath, serializePlanState(kept));
+    if (!saved.ok) deps.logger.warn('plan-reads.unsaved', { plan: input.plan.id, cause: saved.error.kind });
+  }
+  return ordered.map(({ planned, due }) => ({ read: read.get(planned.task.id) ?? { task: planned.task }, planned, ...(due === undefined ? {} : { due }) }));
+};
+
+// The details of a task whose note shows a person by an id that has a name by now, and that was not read yet.
+const withNamesOwed = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanState, entries: ReadonlyArray<Writing>, people: People): Promise<ReadonlyArray<Writing>> =>
+  inWindows(entries, input.concurrency, async (entry) =>
+    entry.due === undefined && showsId(state.tasks[entry.read.task.id], people)
+      ? { ...entry, read: await readDetails(deps, state.retry, entry.read.task, dayOfRun(deps.clock.nowIso())) }
+      : entry
+  );
+
 type Listed = { readonly buckets: ReadonlyArray<Bucket>; readonly tasks: ReadonlyArray<PlanTask> };
 
 const listed = async (deps: SyncPlanDeps, plan: Plan): Promise<Result<Listed, StepError>> => {
@@ -500,13 +559,22 @@ const openPlan = async (deps: SyncPlanDeps, input: SyncPlanInput): Promise<Resul
   return held.ok ? ok({ ...where.value, loaded: { ...held.value, version: PLAN_STATE_VERSION } }) : held;
 };
 
-export const createSyncPlan =
-  (run: SyncPlanDeps): SyncPlan =>
-  async (input) => {
+const namesOf = ({ known, names }: Labels): LabelNames | undefined => (known ? names : undefined);
+
+// Where a state is saved on the way: only where the next run looks for it.
+const statePathOf = (input: SyncPlanInput, { roots, former }: Placed): string | undefined =>
+  input.dryRun || former !== undefined ? undefined : `${roots.root}/${PLAN_STATE_FILE}`;
+
+const withDayReads = (finished: Result<SourceRun, StepError>, dayReads: DayReads): Result<SourceRun, StepError> =>
+  finished.ok && dayReads.read > 0 ? ok({ ...finished.value, dayReads }) : finished;
+
+export const createSyncPlan = (given: SyncPlanDeps): SyncPlan => {
+  const run: SyncPlanDeps = { answers: new Map(), ...given };
+  return async (input) => {
     const opened = await openPlan(run, input);
     if (!opened.ok) return opened;
     const { roots, former, loaded } = opened.value;
-    const deps: SyncPlanDeps = { ...run, lastRun: loaded.lastRun };
+    const deps: SyncPlanDeps = { ...run, lastRun: loaded.lastRun, day: dayIn(run.clock.nowIso(), run.timezone ?? 'UTC') };
     const read = await listed(deps, input.plan);
     if (!read.ok) return read;
     const plan = { ...read, value: { ...read.value, tasks: prunedOut(loaded, read.value.tasks) } };
@@ -514,18 +582,17 @@ export const createSyncPlan =
     const labels = await labelsOfPlan(deps, input.plan, loaded, today);
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, loaded, deps.pathBudget);
-    const ordered = inReadOrder(placed, loaded.retry);
-    const entries = await inWindows(ordered, input.concurrency, async (planned): Promise<Writing> => ({
-      read: await readDetails(deps, loaded.retry, planned.task, today),
-      planned,
-    }));
+    const cards = await readCards(deps, input, loaded, placed, { labels, today, statePath: statePathOf(input, opened.value) });
     if (input.dryRun)
-      return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: owed(loaded, entries, labels, today).length }, notes: NO_NOTES });
-    const people = await peopleOfPlan(deps, plan.value.tasks, input.concurrency, loaded, today);
+      return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: owed(loaded, cards, labels, today).length }, notes: NO_NOTES });
+    const people = await peopleOfPlan(deps, plan.value.tasks, input.concurrency, loaded, today, dayOf(deps));
     const names: Names = { people, labels };
     const shown = await withIdsShown(deps, loaded, plan.value.tasks);
-    const state: PlanState = { ...shown, names: planNames(people.names, labels.known ? labels.names : undefined) };
-    const work = owed(state, entries, labels, today, people);
+    const entries = await withNamesOwed(deps, input, shown, cards, people);
+    const named: PlanState = { ...shown, names: planNames(people.names, namesOf(labels), people.asked) };
+    const work = owed(named, entries, labels, today, people);
+    const state = withReads(named, entries, work, dayOf(deps));
+    const dayReads = dayReadsOf(named, entries, labels.names);
     const gone = goneTasks(state, plan.value.tasks);
     const owing = unreadNames(input.plan, plan.value.tasks, labels, people);
     deps.progress.start(work.length, input.plan.title);
@@ -552,5 +619,6 @@ export const createSyncPlan =
     const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, changed, boardOwed(changed, state, former), lack);
     const finished = await finish(deps, input, roots, state, withBoard(done, board));
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
-    return finished;
+    return withDayReads(finished, dayReads);
   };
+};
