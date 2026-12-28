@@ -33,6 +33,7 @@ type World = {
   readonly deps?: Partial<NewNotesDeps>;
   readonly layer?: Partial<Files>;
   readonly refused?: (files: Files) => Promise<unknown>;
+  readonly dryRun?: boolean;
 };
 
 type Done = {
@@ -46,7 +47,7 @@ type Done = {
 // One source that does this work with the files and then saves its record.
 const run = async (
   work: (files: Files) => Promise<unknown>,
-  { disk = createFilesFake(), run: result = {}, record = '{}', deps = {}, layer = {}, refused }: World = {}
+  { disk = createFilesFake(), run: result = {}, record = '{}', deps = {}, layer = {}, refused, dryRun = false }: World = {}
 ): Promise<Done> => {
   const log: string[] = [];
   const own: string[] = [];
@@ -92,7 +93,7 @@ const run = async (
     await refused?.(notes.over({ ...logged, ...layer }));
     await files.writeText(STATE, record);
     return ok({ ...WHOLE, ...result });
-  })({ dryRun: false });
+  })({ dryRun });
   return { disk, log, own, done, warned: logger.calls };
 };
 
@@ -452,5 +453,56 @@ describe('a file that a source moves under the archive', () => {
     const disk = away(MOVE);
     await run(nothing, { disk, record: NAMED, deps: { today: () => '2026-11-10' } });
     expect([disk.written.has(OLD), disk.written.has(LIST)]).toEqual([false, false]);
+  });
+});
+
+describe('a line of the list that is not for this run', () => {
+  const AWAY = '_archive/2026-09-09/People/Ann.md';
+  const NAMED = JSON.stringify({ file: 'Ann.md' });
+  const moveOf = (source: string, path = 'People/Ann.md'): string => movedAsideLine({ path, aside: `_archive/2026-09-09/${path}`, day: TODAY, source });
+  const listOf = (disk: FilesFake): string | undefined => disk.written.get(LIST);
+
+  it('is one of the run itself: a file that it moved to the archive stays there, also when the record still names it', async () => {
+    const disk = createFilesFake({ texts: { 'kb/People/Ann.md': 'Ann' } });
+    const { log } = await run(async (files) => files.move('kb/People/Ann.md', `kb/${AWAY}`), { disk, record: NAMED });
+    expect([disk.written.get('kb/People/Ann.md'), disk.written.get(`kb/${AWAY}`), listOf(disk)]).toEqual([undefined, 'Ann', undefined]);
+    expect(log.filter((step) => step.startsWith('move'))).toStrictEqual([]);
+
+    // The same file, moved by a run before that was stopped, is back.
+    const stopped = createFilesFake({ texts: { [`kb/${AWAY}`]: 'Ann', [LIST]: moveOf('people') } });
+    await run(nothing, { disk: stopped, record: NAMED });
+    expect([stopped.written.get('kb/People/Ann.md'), listOf(stopped)]).toEqual(['Ann', undefined]);
+  });
+
+  it('is one of another source: its file stays under the archive, and its line in the list', async () => {
+    const [aside, line] = ['kb/_archive/2026-09-09/Mailbox/a.md', moveOf('mailbox', 'Mailbox/a.md')];
+    const disk = createFilesFake({ texts: { [aside]: 'a', 'kb/Mailbox/.sync-state.json': JSON.stringify({ file: 'a.md' }), [LIST]: line } });
+    await run(nothing, { disk });
+    expect([disk.written.has('kb/Mailbox/a.md'), disk.written.get(aside), listOf(disk)]).toEqual([false, 'a', line]);
+  });
+
+  it('is one of another source, and a left note of this source goes to the archive all the same', async () => {
+    const done = await run(nothing, { disk: withOld(LINE + OTHERS) });
+    expect([done.own, listOf(done.disk)]).toEqual([[OLD], OTHERS]);
+  });
+
+  it('is any line in a dry run, which looks at nothing', async () => {
+    const done = await run(nothing, { disk: withOld(), dryRun: true });
+    expect([done.own, listOf(done.disk), remarkOf(done)]).toEqual([[], LINE, undefined]);
+  });
+});
+
+describe('two texts that a stopped run left under the archive for one path', () => {
+  it('come back with the one that no line tells of, whatever else the list says', async () => {
+    const [first, second] = ['_archive/2026-09-08/People/Ann.md', '_archive/2026-09-09/People/Ann.md'];
+    const moves = [first, second].map((aside) => movedAsideLine({ path: 'People/Ann.md', aside, day: TODAY, source: 'people' })).join('');
+    for (const [list, back] of [
+      [lineOf('People/Ben.md', 'x') + lineOf('People/Ann.md', 'second'), 'first'],
+      [lineOf('People/Ben.md', 'second'), 'second'],
+    ] as const) {
+      const disk = createFilesFake({ texts: { [`kb/${first}`]: 'first', [`kb/${second}`]: 'second', [LIST]: list + moves } });
+      await run(nothing, { disk, record: JSON.stringify({ file: 'Ann.md' }) });
+      expect(disk.written.get('kb/People/Ann.md')).toBe(back);
+    }
   });
 });

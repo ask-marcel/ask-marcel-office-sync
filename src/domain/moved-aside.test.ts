@@ -23,6 +23,8 @@ describe('the line of a file that goes to the archive', () => {
       { aside: 'People/a.md' },
       { aside: '_archive/../../a.md' },
       { day: 'x' },
+      { day: '2026-09-101' },
+      { day: 'x2026-09-10' },
     ];
     const lines = [...bad.map((over) => JSON.stringify({ ...MOVE, ...over })), movedAsideLine(MOVE).slice(0, -4), 'null', '7', ''];
     expect(parseMovedAside(lines.join('\n'))).toStrictEqual([]);
