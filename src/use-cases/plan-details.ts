@@ -1,5 +1,5 @@
 import { planTaskMarks, showsNoChange } from '../domain/plan-state.ts';
-import type { PlanState, PlannedTask } from '../domain/plan-state.ts';
+import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
 import { labelsOf, taskFingerprint } from '../domain/planner.ts';
 import type { LabelNames, PlanTask, TaskDetails } from '../domain/planner.ts';
 import { UNREAD, isGivenUp, isLeftAlone, lastAsked } from '../domain/retry-ledger.ts';
@@ -61,8 +61,8 @@ export type DayReads = { readonly read: number; readonly untold: number };
 export const dayReadsOf = (state: PlanState, reads: ReadonlyArray<{ readonly due: Due | undefined; readonly read: TaskRead }>, labels: LabelNames): DayReads => {
   const forDay = reads.flatMap(({ due, read }) => (due === 'day' && read.details !== undefined ? [read] : []));
   const untold = forDay.filter(({ task, details }) => {
-    const record = state.tasks[task.id];
-    return record?.seen?.details !== details.etag && record?.marks?.['content'] !== planTaskMarks(task, details, labelsOf(task, labels))['content'];
+    const { seen, marks }: Partial<TaskRecord> = state.tasks[task.id] ?? {};
+    return seen?.details !== details.etag && marks?.['content'] !== planTaskMarks(task, details, labelsOf(task, labels))['content'];
   });
   return { read: forDay.length, untold: untold.length };
 };
