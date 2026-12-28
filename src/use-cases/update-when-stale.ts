@@ -45,6 +45,8 @@ export type UpdateWhenStaleDeps = {
   readonly kbRoot: string;
   // The record of this run is on the disk, so what it names is told.
   readonly recorded?: () => Promise<void>;
+  // The screen and the record say where each changed file went that a prune did not delete.
+  readonly named?: () => Promise<void>;
   // The file naming each item the run changed, under the start time of the run, written as it goes.
   readonly openChangeLog: OpenChangeLog;
   // The file naming each item the run could not get, in the same folder: written as the sources go, so
@@ -108,11 +110,18 @@ const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, 
 // Kept for every run that finished, failed items included: a source that fails on every run would
 // otherwise turn the skip off for good. A run that stopped, a dry run and a sync that ran no source
 // keep nothing.
-const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, ended: Ended): Promise<void> => {
-  if (input.dryRun || (!isFullUpdate(input) && ended.ran.length === 0)) return;
+const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, ended: Ended): Promise<boolean> => {
+  if (input.dryRun || (!isFullUpdate(input) && ended.ran.length === 0)) return false;
   const written = await deps.files.writeText(recordPath(deps), await recordAfter(deps, input, ended));
   if (written.ok) await deps.recorded?.();
   else deps.logger.warn('lastUpdate.unkept', { cause: written.error.kind });
+  return written.ok;
+};
+
+// After a prune that got to its end, where each changed file went is said on the screen and in the record.
+const keepAndName = async (deps: UpdateWhenStaleDeps, input: UpdateInput, cleaned: PruneOutcome | undefined, ended: Ended): Promise<void> => {
+  const isKept = await keep(deps, input, ended);
+  if (isKept && cleaned?.ok === true) await deps.named?.();
 };
 
 type Synced = { readonly synced: Awaited<ReturnType<RunSync>>; readonly left: WriteProblemFileInput };
@@ -146,7 +155,7 @@ export const createUpdateWhenStale =
     const outcome = synced.ok ? withPrune(synced.value, cleaned) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
     const problems = await deps.writeProblems(left);
-    if (synced.ok) await keep(deps, input, { at: now, ran: synced.value, kept: keptBy(cleaned), unwritten: problems === undefined && owesProblemFile(left) });
+    if (synced.ok) await keepAndName(deps, input, cleaned, { at: now, ran: synced.value, kept: keptBy(cleaned), unwritten: problems === undefined && owesProblemFile(left) });
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     if (problems !== undefined) deps.prompt.show(deps.view.problemFile(problems));
     return withProblems(outcome, left, problems);

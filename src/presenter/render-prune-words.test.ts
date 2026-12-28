@@ -41,6 +41,23 @@ describe('what a prune says of the files that somebody changed', () => {
     );
   });
 
+  it('names what a damaged record keeps, and what an earlier run had moved', () => {
+    const source = {
+      source: 'Mailbox',
+      pruned: 0,
+      kept: 0,
+      bytes: 0,
+      stuck: 0,
+      lines: [],
+      words: { ...NO_WORDS, unread: { count: 5, bytes: 1024 }, earlier: { count: 2, bytes: 10 } },
+    };
+
+    expect(renderPruneTotal([source, source], false)).toBe(
+      'prune: 0 pruned, 0 kept by a rule, 0 bytes freed, 10 kept since the record of their texts is damaged or cannot be read (2.0 KB), ' +
+        '4 changed by hand that an earlier run had moved to _archive/kept/ (20 bytes)'
+    );
+  });
+
   it('says in the last sentence what becomes of the words in them', () => {
     expect(renderPruneOwnWords(true, true)).toBe(
       'A note that you changed yourself is not deleted: it goes to _archive/kept/, or stays where it is. Of the notes that nobody knows about, what you wrote into them would be deleted too.'

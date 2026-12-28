@@ -23,7 +23,8 @@ export type ShowPrune = { readonly prompt: Prompt; readonly view: PruneView };
 export const showPruned = (deps: ShowPrune, outcome: PruneOutcome, dryRun: boolean): void => {
   if (!outcome.ok) return;
   for (const source of outcome.value) {
-    if (dryRun) for (const line of source.lines) deps.prompt.show(deps.view.line(line));
+    // What an earlier run moved and did not say is named each by its path, also with no dry run.
+    if (dryRun || (source.words?.earlier.count ?? 0) > 0) for (const line of source.lines) deps.prompt.show(deps.view.line(line));
     deps.prompt.show(deps.view.source(source, dryRun));
   }
   deps.prompt.show(deps.view.total(outcome.value, dryRun));
@@ -45,6 +46,8 @@ export type RunPruneDeps = ShowPrune & {
   readonly retry: RetryAside;
   readonly clock: Clock;
   readonly changeFile: (path: string) => string;
+  // The person has seen where each changed file went.
+  readonly named?: () => Promise<void>;
 };
 
 export type RunPrune = (request: PruneRequest & { readonly keepRunsDays?: number }) => Promise<PruneOutcome>;
@@ -59,5 +62,6 @@ export const createRunPrune =
     const outcome = await pruneAfter(deps, request, log.record);
     const changes = await log.close(request.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
     if (changes !== undefined) deps.prompt.show(deps.changeFile(changes));
+    if (outcome.ok && !request.dryRun) await deps.named?.();
     return outcome;
   };

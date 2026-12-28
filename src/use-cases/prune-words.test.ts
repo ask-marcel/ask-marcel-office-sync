@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { NO_WORDS } from '../domain/prune-summary.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Standing } from './own-words.ts';
 import type { PruneWordsDeps } from './prune-words.ts';
-import { sortFiles, sortUnits } from './prune-words.ts';
+import { sortFiles, sortUnits, unnamedMoves } from './prune-words.ts';
 
 const unit = (name: string, files: ReadonlyArray<string>, sourceKind: 'mailbox' | 'archive' = 'mailbox'): PruneUnit => ({
   facts: { key: name, age: '2026-09-01' },
@@ -184,5 +185,49 @@ describe('the files of no unit', () => {
       left: [],
     });
     expect(await sortFiles({ disk: { sizeOf: async () => 1 } }, paths, { dryRun: false })).toEqual({ goes: paths, mine: [], waits: [], left: [] });
+  });
+});
+
+describe('a unit or a file whose record was damaged', () => {
+  const why = 'the record of its texts is damaged or cannot be read, so nobody knows whether somebody wrote in it';
+
+  it('stays, also when the person asks to delete what nobody knows, and says why', async () => {
+    const rules = { dryRun: false, deleteUnknown: true };
+    const units = await sortUnits(asking({ 'a.md': 'unread' }).deps, [unit('a', ['a.md'])], rules);
+    expect([units.goes, units.left, units.words?.unread]).toEqual([[], [{ action: 'keep', path: 'Mailbox/a.md', why }], { count: 1, bytes: 10 }]);
+
+    const files = await sortFiles(asking({ 'a.png': 'unread' }).deps, ['kb/Mailbox/a.png'], rules);
+    expect([files.goes, files.waits, files.left, files.words?.unread.count]).toEqual([[], ['kb/Mailbox/a.png'], [{ action: 'keep', path: 'Mailbox/a.png', why }], 1]);
+  });
+});
+
+describe('the files that an earlier run moved and did not name', () => {
+  const moves = [
+    { from: 'Mailbox/a.md', to: '_archive/kept/Mailbox/a.md' },
+    { from: 'Mailbox/b.md', to: '_archive/kept/Mailbox/b.md' },
+  ];
+  const earlier = (): Asked['deps'] => {
+    const { deps } = asking({ 'a.md': 'gone' });
+    return deps.words === undefined ? deps : { ...deps, words: { ...deps.words, unnamed: async () => moves } };
+  };
+
+  it('are named with both paths, but not the ones that this prune says already', async () => {
+    const done = [{ source: 'Mailbox', pruned: 0, kept: 0, bytes: 0, stuck: 0, lines: [], words: { ...NO_WORDS, keptIn: ['kb/_archive/kept/Mailbox/b.md'] } }];
+    expect(await unnamedMoves(earlier(), done)).toEqual([
+      {
+        ...{ source: 'earlier run', pruned: 0, kept: 0, bytes: 0, stuck: 0 },
+        lines: [{ action: 'keep', path: 'Mailbox/a.md', why: 'somebody changed it, and an earlier run moved it to _archive/kept/Mailbox/a.md' }],
+        words: { ...NO_WORDS, keptIn: ['kb/_archive/kept/Mailbox/a.md'], earlier: { count: 1, bytes: 20 } },
+      },
+    ]);
+  });
+
+  it('are none when there are none, or no way to ask', async () => {
+    expect([await unnamedMoves(asking({}).deps, []), await unnamedMoves({ disk: { sizeOf: async () => 1 } }, [])]).toEqual([[], []]);
+  });
+
+  it('give the row of the unit the place of its note', async () => {
+    const sorted = await sortUnits(earlier(), [unit('a', ['a.md', 'a.pdf']), unit('c', ['c.md'])], { dryRun: false });
+    expect(sorted.goes.map(({ row }) => row.archivePath)).toEqual(['_archive/kept/Mailbox/a.md', undefined]);
   });
 });

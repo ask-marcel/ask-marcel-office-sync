@@ -21,24 +21,27 @@ const step = async <T>(stop: Stop, work: () => Promise<T>): Promise<T> => {
   return work();
 };
 
-export type Pruned = { readonly exit: number | 'killed'; readonly shown: string };
+export type Pruned = { readonly exit: number | 'killed'; readonly shown: string; readonly rows: string };
 
-// `held`: a file that another program holds open.
+// `held`: a file that another program holds open. `refuse`: one that the disk does not write.
 export type PruneOptions = {
   readonly dryRun?: boolean;
   readonly stop?: Stop;
   readonly held?: string;
+  readonly refuse?: string;
   readonly skip?: ReadonlyArray<PruneKind>;
   readonly keepList?: ReadonlyArray<string>;
   readonly deleteUnknown?: boolean;
 };
 
 export const prune = async (files: FilesFake, options: PruneOptions = {}): Promise<Pruned> => {
-  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [], deleteUnknown = false } = options;
+  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [], refuse, deleteUnknown = false } = options;
+  const rows: string[] = [];
   const prompt = createPromptFake([]);
   const disk: Files = {
     ...files,
-    writeText: async (path, text) => step(stop, async () => files.writeText(path, text)),
+    writeText: async (path, text) =>
+      step(stop, async () => (path === refuse ? { ok: false, error: { kind: 'write-failed', path, message: 'the disk is full' } } : files.writeText(path, text))),
     writeBytes: async (path, bytes) => step(stop, async () => files.writeBytes(path, bytes)),
     move: async (from, to) =>
       step(stop, async () => (from === held ? { ok: false, error: { kind: 'write-failed', path: from, message: 'open in another program' } } : files.move(from, to))),
@@ -47,7 +50,13 @@ export const prune = async (files: FilesFake, options: PruneOptions = {}): Promi
   const { runPrune } = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files: disk,
     pruneDisk: { ...fake, remove: async (path) => step(stop, async () => fake.remove(path)) },
-    runFolders: { appendText: async () => ok(undefined), removeFolder: async () => ok(undefined) },
+    runFolders: {
+      appendText: async (_, text) => {
+        rows.push(text);
+        return ok(undefined);
+      },
+      removeFolder: async () => ok(undefined),
+    },
     prompt,
     logger: createLoggerFake(),
     progress: createProgressFake(),
@@ -55,5 +64,5 @@ export const prune = async (files: FilesFake, options: PruneOptions = {}): Promi
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
   const outcome = await runPrune({ days: 7, dryRun, skip, keepFolders: [], keepList: new Set(keepList), deleteUnknown }).then(pruneExitCode, () => 'killed' as const);
-  return { exit: outcome, shown: prompt.shown.join('\n') };
+  return { exit: outcome, shown: prompt.shown.join('\n'), rows: rows.join('') };
 };
