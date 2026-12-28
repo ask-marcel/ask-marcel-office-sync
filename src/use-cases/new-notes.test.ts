@@ -26,6 +26,8 @@ const LINE = lineOf('People/Old.md', 'old');
 const OTHERS = lineOf('Mailbox/a.md', 'old', 'mailbox') + lineOf('Mailbox/b.md', 'old', 'mailbox');
 const UNSAVED: LoggerFake['calls'] = [{ level: 'warn', event: 'new-notes.unsaved', meta: { cause: 'write-failed' } }];
 
+const STOPPED = err({ step: 'listPeople', cause: 'transient', message: 'busy' });
+
 type World = {
   readonly disk?: FilesFake;
   readonly run?: Partial<SourceRun>;
@@ -34,6 +36,8 @@ type World = {
   readonly layer?: Partial<Files>;
   readonly refused?: (files: Files) => Promise<unknown>;
   readonly dryRun?: boolean;
+  // The source ends with an error, after it saved its record.
+  readonly isStopped?: boolean;
 };
 
 type Done = {
@@ -47,7 +51,7 @@ type Done = {
 // One source that does this work with the files and then saves its record.
 const run = async (
   work: (files: Files) => Promise<unknown>,
-  { disk = createFilesFake(), run: result = {}, record = '{}', deps = {}, layer = {}, refused, dryRun = false }: World = {}
+  { disk = createFilesFake(), run: result = {}, record = '{}', deps = {}, layer = {}, refused, dryRun = false, isStopped = false }: World = {}
 ): Promise<Done> => {
   const log: string[] = [];
   const own: string[] = [];
@@ -92,7 +96,7 @@ const run = async (
     // What the disk refuses, under the same look.
     await refused?.(notes.over({ ...logged, ...layer }));
     await files.writeText(STATE, record);
-    return ok({ ...WHOLE, ...result });
+    return isStopped ? STOPPED : ok({ ...WHOLE, ...result });
   })({ dryRun });
   return { disk, log, own, done, warned: logger.calls };
 };
@@ -489,6 +493,14 @@ describe('a line of the list that is not for this run', () => {
   it('is any line in a dry run, which looks at nothing', async () => {
     const done = await run(nothing, { disk: withOld(), dryRun: true });
     expect([done.own, listOf(done.disk), remarkOf(done)]).toEqual([[], LINE, undefined]);
+  });
+
+  it('is any line after a source that ended with an error: nothing goes to the archive, and nothing comes back', async () => {
+    const list = LINE + moveOf('people');
+    const disk = createFilesFake({ texts: { [OLD]: 'old', [`kb/${AWAY}`]: 'Ann', [LIST]: list } });
+    const { done, own } = await run(nothing, { disk, record: NAMED, isStopped: true });
+    expect(done).toEqual(STOPPED);
+    expect([own, listOf(disk), disk.written.has('kb/People/Ann.md'), disk.written.get(`kb/${AWAY}`)]).toEqual([[], list, false, 'Ann']);
   });
 });
 
