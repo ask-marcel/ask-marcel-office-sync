@@ -209,9 +209,9 @@ const moveAside = async (deps: SyncPlanDeps, output: string, what: string): Prom
   return aside.moved[0]?.to;
 };
 
-type Writing = { readonly read: TaskRead; readonly planned: PlannedTask; readonly due?: Due };
+type Writing = { readonly read: TaskRead; readonly planned: PlannedTask; readonly due: Due | undefined };
 
-type DetailedWriting = { readonly read: DetailedRead; readonly planned: PlannedTask };
+type DetailedWriting = { readonly read: DetailedRead; readonly planned: PlannedTask; readonly due: Due | undefined };
 
 const hasDetails = (entry: Writing): entry is DetailedWriting => entry.read.details !== undefined;
 
@@ -331,7 +331,7 @@ const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, prog
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
-const NOBODY: People = { names: new Map(), unnamed: new Map(), asked: new Map() };
+const NOBODY: People = { names: new Map(), unnamed: new Map() };
 
 // A note of another version of the card, in another place, or from before the ids were kept.
 const movedOn = (record: TaskRecord, file: string, same: boolean): boolean => !same || record.file !== file || record.marks === undefined;
@@ -451,7 +451,7 @@ const writeBoard = async (
 // How many tasks are read before the state keeps that they were. A run that is killed goes on from there.
 const READS_A_SAVE = 100;
 
-type Reading = { readonly labels: Labels; readonly today: string; readonly statePath: string | undefined };
+type Reading = { readonly labels: Labels; readonly today: string; readonly statePath: string };
 
 // The details of the tasks that need them now, or that no run of this day has read.
 const readCards = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanState, placed: ReadonlyArray<PlannedTask>, reading: Reading): Promise<ReadonlyArray<Writing>> => {
@@ -463,18 +463,19 @@ const readCards = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanSt
   const read = new Map<string, TaskRead>();
   let kept = state;
   for (let at = 0; at < toRead.length; at += READS_A_SAVE) {
-    const entries = await inWindows(toRead.slice(at, at + READS_A_SAVE), input.concurrency, async ({ planned }): Promise<Writing> => ({
+    const entries = await inWindows(toRead.slice(at, at + READS_A_SAVE), input.concurrency, async ({ planned, due }): Promise<Writing> => ({
       read: await readDetails(deps, state.retry, planned.task, today),
       planned,
+      due,
     }));
     for (const entry of entries) read.set(entry.planned.task.id, entry.read);
     const next = withReads(kept, entries, owed(state, entries, labels, today), day);
-    if (statePath === undefined || next === kept || at + READS_A_SAVE >= toRead.length) continue;
+    if (input.dryRun || next === kept || at + READS_A_SAVE >= toRead.length) continue;
     kept = next;
     const saved = await deps.files.writeText(statePath, serializePlanState(kept));
     if (!saved.ok) deps.logger.warn('plan-reads.unsaved', { plan: input.plan.id, cause: saved.error.kind });
   }
-  return ordered.map(({ planned, due }) => ({ read: read.get(planned.task.id) ?? { task: planned.task }, planned, ...(due === undefined ? {} : { due }) }));
+  return ordered.map(({ planned, due }) => ({ read: read.get(planned.task.id) ?? { task: planned.task }, planned, due }));
 };
 
 // The details of a task whose note shows a person by an id that has a name by now, and that was not read yet.
@@ -561,10 +562,6 @@ const openPlan = async (deps: SyncPlanDeps, input: SyncPlanInput): Promise<Resul
 
 const namesOf = ({ known, names }: Labels): LabelNames | undefined => (known ? names : undefined);
 
-// Where a state is saved on the way: only where the next run looks for it.
-const statePathOf = (input: SyncPlanInput, { roots, former }: Placed): string | undefined =>
-  input.dryRun || former !== undefined ? undefined : `${roots.root}/${PLAN_STATE_FILE}`;
-
 const withDayReads = (finished: Result<SourceRun, StepError>, dayReads: DayReads): Result<SourceRun, StepError> =>
   finished.ok && dayReads.read > 0 ? ok({ ...finished.value, dayReads }) : finished;
 
@@ -582,7 +579,7 @@ export const createSyncPlan = (given: SyncPlanDeps): SyncPlan => {
     const labels = await labelsOfPlan(deps, input.plan, loaded, today);
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, loaded, deps.pathBudget);
-    const cards = await readCards(deps, input, loaded, placed, { labels, today, statePath: statePathOf(input, opened.value) });
+    const cards = await readCards(deps, input, loaded, placed, { labels, today, statePath: `${roots.root}/${PLAN_STATE_FILE}` });
     if (input.dryRun)
       return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: owed(loaded, cards, labels, today).length }, notes: NO_NOTES });
     const people = await peopleOfPlan(deps, plan.value.tasks, input.concurrency, loaded, today, dayOf(deps));
