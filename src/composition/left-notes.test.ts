@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
-import { ASKED, LIST, archivedIn, emptyDisk, linesOf, runOn, strayIn } from '../test-helpers/left-notes-world.ts';
+import { ASKED, LEFT_OR_BACK, LIST, archivedIn, emptyDisk, linesOf, runOn, strayIn } from '../test-helpers/left-notes-world.ts';
 import type { Turn } from '../test-helpers/left-notes-world.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
 
@@ -76,7 +76,7 @@ describe('a run that nobody stops', () => {
     const disk = emptyDisk();
     const { shown } = await runOn(disk, FIRST);
 
-    expect(shown).not.toContain('stopped run');
+    expect(shown).not.toMatch(LEFT_OR_BACK);
     expect(archivedIn(disk)).toStrictEqual([]);
     expect(disk.written.has(LIST)).toBe(false);
   });
