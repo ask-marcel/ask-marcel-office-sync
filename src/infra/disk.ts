@@ -1,8 +1,14 @@
 import type { AppendText, Files, RemoveFile, RemoveFolder } from '../use-cases/ports/files.ts';
-import { appendTextAt, createBunFiles, removeFolderAt, renamingAfter } from './files-bun.ts';
+import { appendSafelyAt, appendTextAt, createBunFiles, removeFolderAt, renamingAfter } from './files-bun.ts';
 import { createRemoveFileWithin } from './remove-file.ts';
 
-export type Disk = { readonly files: Files; readonly removeFile: RemoveFile; readonly appendText: AppendText; readonly removeFolder: RemoveFolder };
+export type Disk = {
+  readonly files: Files;
+  readonly removeFile: RemoveFile;
+  readonly appendText: AppendText;
+  readonly appendSafely: AppendText;
+  readonly removeFolder: RemoveFolder;
+};
 
 // What a sync changes in the knowledge base goes through here, with `before` in front of each change (`lock-guard.ts`). Not the
 // move of the old files and of the settings, just after the run took the lock, and not the removal of an empty folder.
@@ -31,6 +37,10 @@ export const createDisk = (before: () => Promise<void>, kbRoot: string): Disk =>
     appendText: async (path, text) => {
       await before();
       return appendTextAt(path, text);
+    },
+    appendSafely: async (path, text) => {
+      await before();
+      return appendSafelyAt(path, text);
     },
     removeFolder: async (path) => {
       await before();

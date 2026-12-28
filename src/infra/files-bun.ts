@@ -244,6 +244,22 @@ export const createAppendText =
 
 export const appendTextAt: AppendText = createAppendText();
 
+// Ends only when the lines are on the disk itself, so they are there after a computer that was switched off too, for what is
+// written after them.
+const appendAndFlush = async (path: string, text: string): Promise<void> => {
+  const file = await open(path, 'a');
+  try {
+    await file.appendFile(text);
+    await file.datasync().catch((error: unknown) => {
+      if (NOT_KEPT.has(codeOf(error))) throw error;
+    });
+  } finally {
+    await file.close();
+  }
+};
+
+export const appendSafelyAt: AppendText = createAppendText({ ...APPEND_ON_DISK, append: appendAndFlush });
+
 // The platform is the one a failed write is explained for; a test names it, a run takes this one's.
 export const createBunFiles = (platform: string = process.platform, io: Renaming = ON_DISK): Files => ({
   readText: readTextAt,
