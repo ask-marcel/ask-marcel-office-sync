@@ -23,6 +23,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A prune keeps what you wrote.** An old note, table, Word file or picture that you changed is not deleted any more. It goes to
   `_archive/kept/` as it is, and no prune looks there. An old note stays in its place when no record says whether you wrote in it:
   that is so for most notes of a copy that began with version 0.3.0.
+- **`prune --delete-unknown`** deletes, in this one run, also the old notes of which no record says whether you wrote in them. Your words
+  in such a note are then gone, so look at it with `--dry-run` first. A note that is known to be changed is still kept.
 - **A prune looks at each old copy in `_archive/` by itself.** One that can hold your words stays, unless the same text still
   stands at another place. No record tells of the copies that were made before this version, so for them only the second case counts.
 
