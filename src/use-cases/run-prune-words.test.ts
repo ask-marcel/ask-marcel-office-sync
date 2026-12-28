@@ -15,8 +15,8 @@ const shownOf = (pruned: number, dryRun: boolean): ReadonlyArray<string> => {
 
 describe('what a prune says of the words of a person', () => {
   it('is that they go with the notes, before and after', () => {
-    expect(shownOf(1, true)).toEqual(['source', 'total', 'What you wrote into these notes yourself would be deleted with them, with no copy in _archive/.']);
-    expect(shownOf(1, false)).toEqual(['source', 'total', 'What you had written into these notes yourself was deleted with them, with no copy in _archive/.']);
+    expect(shownOf(1, true)).toEqual(['source', 'total', 'A note that you changed yourself is not deleted: it goes to _archive/kept/, or stays where it is.']);
+    expect(shownOf(1, false)).toEqual(['source', 'total', 'No note that ask-marcel-office-sync knows you changed was deleted: it is in _archive/kept/, or where it was.']);
   });
 
   it('is nothing when it deleted no note', () => {

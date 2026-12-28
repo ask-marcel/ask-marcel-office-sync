@@ -135,7 +135,7 @@ describe('a prune', () => {
     expect(files.written.get('kb/Mailbox/.note-texts.json')).not.toContain('threads/');
     expect(files.written.get('kb/_archive/2026-12-02/Mailbox/_index.md')).toBe(mine);
     expect(shown).toContain('somebody may have written in it');
-    expect(shown).toContain('with no copy in _archive/');
+    expect(shown).toContain('knows you changed was deleted: it is in _archive/kept/');
   });
 
   it('ends with failures and names the page that it could not write', async () => {
