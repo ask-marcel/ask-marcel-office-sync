@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'bun:test';
+import type { MovedAside } from '../domain/moved-aside.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createBringBack } from './bring-back.ts';
+import type { BringBackDeps, BroughtBack } from './bring-back.ts';
+
+const moveTo = (day: string, path = 'People/a.md'): MovedAside => ({ path, aside: `_archive/${day}/${path}`, day, source: 'people' });
+const [FIRST, SECOND] = [moveTo('2026-09-10'), moveTo('2026-09-11')];
+const heldAside = (...moves: ReadonlyArray<MovedAside>): FilesFake => createFilesFake({ texts: Object.fromEntries(moves.map(({ aside, day }) => [`kb/${aside}`, day])) });
+
+const bring = async (disk: FilesFake, moves: ReadonlyArray<MovedAside>, over: Partial<BringBackDeps> = {}): Promise<BroughtBack> =>
+  createBringBack({ disk, move: disk.move, namesIn: async () => new Set(['people/a.md']), kbRoot: 'kb', ...over })(moves, new Set(['People']));
+
+describe('a file that a stopped run moved under the archive', () => {
+  it('is back in its place with the text of the last move, and an older copy stays', async () => {
+    const disk = heldAside(FIRST, SECOND);
+    expect(await bring(disk, [FIRST, SECOND])).toEqual({ back: ['People/a.md'], waits: [] });
+    expect(Object.fromEntries(disk.written)).toEqual({ 'kb/People/a.md': '2026-09-11', [`kb/${FIRST.aside}`]: '2026-09-10' });
+  });
+
+  it('comes back with the files beside it', async () => {
+    const beside = moveTo('2026-09-10', 'People/a/_attachments/x.csv');
+    expect((await bring(heldAside(FIRST, beside), [FIRST, beside])).back).toEqual(['People/a/_attachments/x.csv', 'People/a.md']);
+  });
+
+  it('stays there when no record names it, when its place is taken, or when it is not there any more', async () => {
+    const taken = heldAside(FIRST);
+    taken.written.set('kb/People/a.md', 'new');
+    for (const [disk, names] of [
+      [heldAside(FIRST), 'people/b.md'],
+      [taken, 'people/a.md'],
+      [createFilesFake(), 'people/a.md'],
+    ] as const) {
+      const before = Object.fromEntries(disk.written);
+      expect(await bring(disk, [FIRST], { namesIn: async () => new Set([names]) })).toEqual({ back: [], waits: [] });
+      expect(Object.fromEntries(disk.written)).toEqual(before);
+    }
+  });
+
+  it('waits when the record does not read, when the disk does not say what is at its place, or when it does not move', async () => {
+    const disk = heldAside(FIRST);
+    const refused = async (path: string): ReturnType<FilesFake['move']> => ({ ok: false, error: { kind: 'write-failed', path, message: 'busy' } });
+    const worlds: ReadonlyArray<Partial<BringBackDeps>> = [
+      { namesIn: async () => undefined },
+      { move: refused },
+      { disk: { exists: async (path) => ({ ok: false, error: { kind: 'read-failed', path, message: 'busy' } }) } },
+    ];
+    for (const over of worlds) expect(await bring(disk, [FIRST], over)).toEqual({ back: [], waits: [FIRST] });
+  });
+
+  it('reads no record when there is no line', async () => {
+    const namesIn: BringBackDeps['namesIn'] = async () => {
+      throw new Error('read');
+    };
+    expect(await bring(createFilesFake(), [], { namesIn })).toEqual({ back: [], waits: [] });
+  });
+});
