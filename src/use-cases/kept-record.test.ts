@@ -89,6 +89,27 @@ describe('a prune by itself', () => {
   });
 });
 
+describe('a prune whose record is refused', () => {
+  it('names the cause in the log, and is silent when it was written', async () => {
+    const logger = createLoggerFake();
+    const full = createFilesFake({ failWriteWith: { kind: 'write-failed', path: RECORD, message: 'full' } });
+    expect(await createKeptRecord({ files: createFilesFake(), logger, kbRoot: 'kb' })(['kb/_archive/kept/a.md'], NOON)).toBe(true);
+    expect(await createKeptRecord({ files: full, logger, kbRoot: 'kb' })(['kb/_archive/kept/a.md'], NOON)).toBe(false);
+    expect(logger.calls).toEqual([{ level: 'warn', event: 'lastUpdate.unkept', meta: { cause: 'write-failed' } }]);
+  });
+
+  it('owes nothing when no record is asked for', async () => {
+    let named = 0;
+    await createRunPrune({
+      ...{ prune: keeping('a.md'), prompt: createPromptFake([]), view: VIEW, openChangeLog, retry: async () => undefined, clock: createClockFake(NOON), changeFile: () => '' },
+      named: async () => {
+        named += 1;
+      },
+    })(REQUEST);
+    expect(named).toBe(1);
+  });
+});
+
 describe('an update after that', () => {
   it('keeps the field as it is, however many follow, and with a prune that kept nothing', async () => {
     const files = createFilesFake();
