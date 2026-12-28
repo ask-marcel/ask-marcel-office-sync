@@ -105,12 +105,12 @@ describe('the old units when the person asks to delete also what nobody knows', 
 
   it('go, and are counted without the changed file beside, which is moved as ever', async () => {
     const { deps, moved } = asking({ 'a.md': 'unknown', 'a.xlsx': 'changed' });
-    const [a, b] = [unit('a', ['a.md', 'a.xlsx']), unit('b', ['b.md'])];
+    const [a, b] = [unit('a', ['a.md', 'a.pdf', 'a.xlsx']), unit('b', ['b.md'])];
     const sorted = await sortUnits(deps, [a, b], rules);
 
     expect([sorted.goes, moved, [...sorted.unsure]]).toEqual([[a, b], ['kb/Mailbox/a.xlsx'], ['Mailbox/a.md']]);
     expect([sorted.words?.unsure, sorted.words?.unknown]).toEqual([
-      { count: 1, bytes: 10 },
+      { count: 1, bytes: 20 },
       { count: 0, bytes: 0 },
     ]);
   });

@@ -30,10 +30,11 @@ export type PruneOptions = {
   readonly held?: string;
   readonly skip?: ReadonlyArray<PruneKind>;
   readonly keepList?: ReadonlyArray<string>;
+  readonly deleteUnknown?: boolean;
 };
 
 export const prune = async (files: FilesFake, options: PruneOptions = {}): Promise<Pruned> => {
-  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [] } = options;
+  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [], deleteUnknown = false } = options;
   const prompt = createPromptFake([]);
   const disk: Files = {
     ...files,
@@ -53,6 +54,6 @@ export const prune = async (files: FilesFake, options: PruneOptions = {}): Promi
     clock: createClockFake('2026-12-02T10:00:00Z'),
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
-  const outcome = await runPrune({ days: 7, dryRun, skip, keepFolders: [], keepList: new Set(keepList) }).then(pruneExitCode, () => 'killed' as const);
+  const outcome = await runPrune({ days: 7, dryRun, skip, keepFolders: [], keepList: new Set(keepList), deleteUnknown }).then(pruneExitCode, () => 'killed' as const);
   return { exit: outcome, shown: prompt.shown.join('\n') };
 };

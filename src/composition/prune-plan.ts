@@ -99,6 +99,14 @@ const settingsRefusal = (options: Options, path: string, text: string): string |
   return unknown === undefined ? undefined : unknownValue(path, unknown);
 };
 
+// The prune of this run. What a person asks for one time is not in the settings.
+const requestOf = (prune: KeptPrune, options: Options, keepList: ReadonlySet<string>): PruneRequest => ({
+  ...prune,
+  dryRun: options.dryRun,
+  keepList,
+  ...(options.deleteUnknown === true ? { deleteUnknown: true } : {}),
+});
+
 // Read and checked before any Graph call, so a refusal costs nothing.
 export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
@@ -115,7 +123,7 @@ export const preparePrune = async (options: Options, kbRoot: string, files: Pick
   if (!keepList.ok) return keepList;
   const { prune, settings } = planned.value;
   return ok({
-    ...(prune === undefined ? {} : { request: { ...prune, dryRun: options.dryRun, keepList: keepList.value } }),
+    ...(prune === undefined ? {} : { request: requestOf(prune, options, keepList.value) }),
     ...(settings === undefined ? {} : { settings: { path, text: settings } }),
   });
 };

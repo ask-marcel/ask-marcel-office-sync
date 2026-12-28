@@ -484,6 +484,8 @@ ask-marcel-office-sync update --prune-older-than 30
   the knowledge base, as for `--since-days`.
 - `--dry-run` deletes nothing and writes nothing. It gives each unit that the prune deletes, and the
   reason why each old unit stays.
+- `--delete-unknown` works only with the command `prune`. It also deletes the old notes of which no record says whether you wrote in
+  them (see What you wrote yourself, below).
 - `--prune-skip <kinds>` leaves out kinds of source, with commas: `mailbox`, `calendar`, `todo`,
   `plan`, `site`, `loop`, `notebook`, `team`, `group`, `chats`, `archive` or `picked`.
 - `--prune-keep-folder <name>` keeps each thread that has a mail in this mail folder. Give the option
@@ -556,7 +558,7 @@ units of a kind that `--prune-skip` leaves out all stay, so each of their links 
 |---|---|
 | Is as ask-marcel-office-sync wrote it | It deletes the file. |
 | Was changed, for example with your words | It moves the file, as it is, to `_archive/kept/`, at the path that it had. The other files of the unit are deleted, so a link in your note to one of them leads nowhere. The row of the unit gives the place of the note in `archive_path`. |
-| Has no code, or cannot be read | The full unit stays in its place, since nobody knows whether you wrote in it. A sync that writes the note again gives it a code. |
+| Has no code, or cannot be read | The full unit stays in its place, since nobody knows whether you wrote in it, until you ask to delete it. A sync that writes the note again gives it a code. |
 
 The first line holds for a note of version 0.4.0 or later. A copy that began with version 0.3.0 has no codes until a sync writes the
 notes again, so most of its old notes stay. No prune looks at `_archive/kept/`: move or delete there what you do not need. When a
@@ -565,6 +567,11 @@ note of that path is there already, the next one goes to `_archive/kept-2/`.
 In a day folder of `_archive/`, a prune looks at each copy by itself. A copy goes when it is only a text of
 ask-marcel-office-sync, which `kb/.note-texts.json` says, or when the same text still stands in its note, in `_archive/kept/` or in a
 newer copy. Each other copy stays where it is. Older versions did not write that down, so for their copies only the second case counts.
+
+To delete the old units with no code too, use `ask-marcel-office-sync prune --older-than 30 --delete-unknown`, for the copies in `_archive/` too.
+**What you wrote into them is then gone.** Look at the same command with `--dry-run` first. The option holds for this one run, and
+ask-marcel-office-sync never keeps it. A file that it knows you changed still goes to `_archive/kept/`, or stays in `_archive/`. A file that cannot be
+read stays, and so does each file whose `.note-texts.json` cannot be read at that moment.
 
 The output counts these files and units apart, with their size, and `--dry-run` names each of them. After an update that prunes,
 `kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the folders. When another program
@@ -577,7 +584,7 @@ units that stay. The people of a pruned meeting leave `Calendar/_meta/people.jso
 chat in `Chats/_meta/people.jsonl`. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
-shows it. A picture that you changed, or that has no code, goes to `_archive/kept/` then. The pictures of `Picked/Mailbox/_inline/` stay.
+shows it. A picture that you changed goes to `_archive/kept/` then, and one with no code stays; the output counts and names both. The pictures of `Picked/Mailbox/_inline/` stay.
 A pruned unit does not go to `_archive/`, except the files that you changed.
 The next calendar sync writes the note of a series again when one of its exceptions was pruned.
 
@@ -710,6 +717,7 @@ libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes 
 | `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `lists,plan` |
 | `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
+| `--delete-unknown` | With `prune`: delete in this one run also the old notes of which no record says whether you wrote in them. Your words in such a note are gone. Never kept |
 | `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
 | `--prune-skip <kinds>` | Leave these kinds of source out of the prune, with commas, for example `site,notebook`. Kept with the number |
 | `--prune-keep-folder <name>` | Keep the threads of this mail folder; repeat for more folders. Kept with the number |

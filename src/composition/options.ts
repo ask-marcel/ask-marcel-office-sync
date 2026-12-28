@@ -75,6 +75,8 @@ export type Options = {
   readonly pruneKeepFolders?: ReadonlyArray<string>;
   // A file with one unit to keep on each line, read at each prune of this run.
   readonly pruneKeepList?: string;
+  // `prune --delete-unknown`: delete in this one prune also what no record knows. Never kept.
+  readonly deleteUnknown?: boolean;
 };
 
 export type OptionsError = { readonly kind: 'bad-option'; readonly message: string };
@@ -284,6 +286,7 @@ const withValue = (options: Options, flag: string, value: string): Result<Option
 // What each flag that takes no value sets, one row a flag and one for each short form.
 const FLAGS: ReadonlyMap<string, Partial<Options>> = new Map<string, Partial<Options>>([
   ['--dry-run', { dryRun: true }],
+  ['--delete-unknown', { deleteUnknown: true }],
   ['--refresh', { refresh: true }],
   ['--mailbox', { mailbox: true }],
   ['--people', { people: true }],
@@ -357,6 +360,7 @@ const PRUNE_FLAGS: ReadonlySet<string> = new Set([
   '--prune-skip',
   '--prune-keep-folder',
   '--prune-keep-list',
+  '--delete-unknown',
   '--dry-run',
   '--out',
   '--timezone',
@@ -382,6 +386,7 @@ const checkedPruneKeep = (options: Options): Result<Options, OptionsError> => {
 
 const checkedCommand = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
   if (options.olderThan !== undefined && options.command !== 'prune') return err({ kind: 'bad-option', message: '--older-than works only with prune' });
+  if (options.deleteUnknown === true && options.command !== 'prune') return err({ kind: 'bad-option', message: '--delete-unknown works only with prune' });
   if (options.command === 'prune') return checkedPrune(options, named);
   return options.command === 'get' ? checkedGet(options, named) : checkedPruneKeep(options);
 };
@@ -426,7 +431,7 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
 export const USAGE = [
   'Usage: ask-marcel-office-sync [update] [options]',
   '       ask-marcel-office-sync get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
-  '       ask-marcel-office-sync prune --older-than <days> [--dry-run] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
+  '       ask-marcel-office-sync prune --older-than <days> [--dry-run] [--delete-unknown] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
@@ -451,6 +456,8 @@ export const USAGE = [
   '  prune --older-than <days>',
   '                      delete each note, and its files, that stopped being live more than this many days ago',
   '                      (no Graph call; with no number, the number that --prune-older-than kept)',
+  '  --delete-unknown    with prune: delete in this one run also the old notes of which no record says whether you wrote in',
+  '                      them; look at the --dry-run first, since your words in such a note are gone (never kept)',
   '  --prune-older-than <days|off>',
   '                      prune after this sync and after each later sync, and keep the number; off removes it',
   '  --prune-skip <kinds>',
