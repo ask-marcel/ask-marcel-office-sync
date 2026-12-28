@@ -975,5 +975,5 @@ const drainQueue = async (
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
   const ran: SourceRun = { id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) };
-  return ok(withComplete(ran, isSwept === true && refused.length === 0 && finished.pending.length === 0, finished.retry));
+  return ok(withComplete(ran, isSwept === true && refused.length === 0, finished.retry));
 };

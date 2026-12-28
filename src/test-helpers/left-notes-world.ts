@@ -33,6 +33,8 @@ const MADE = '2026-09-08T09:00:00Z';
 // refuses.
 export type Turn = {
   readonly day: string;
+  // The day of the run, when it is not the one of the last change.
+  readonly now?: string;
   readonly end?: string;
   readonly isGone?: boolean;
   readonly isRefused?: boolean;
@@ -180,8 +182,9 @@ export const EVERY: Partial<RunSyncInput> = Object.assign({}, ...Object.values(A
 
 export type Ran = { readonly outcome: Awaited<ReturnType<RunSync>>; readonly shown: string };
 
-// One run at ten of the day of this turn.
-export const runOn = async (disk: FilesFake, turn: Turn, input: Partial<RunSyncInput> = EVERY, files: Files = disk): Promise<Ran> => {
+type Program = Pick<ReturnType<typeof buildDeps>, 'runSync' | 'runPrune'> & { readonly shown: ReadonlyArray<string> };
+
+const programOn = (disk: FilesFake, turn: Turn, files: Files): Program => {
   const prompt = createPromptFake(turn.answers ?? []);
   // A run that is killed deletes nothing more either: `exists` is what tells it here.
   const remove: RemoveFile = async (path) => {
@@ -193,7 +196,7 @@ export const runOn = async (disk: FilesFake, turn: Turn, input: Partial<RunSyncI
     return files.writeText(path, `${held.ok ? held.value : ''}${text}`);
   };
   const env = turn.kbRoot === undefined ? {} : { KB_ROOT: turn.kbRoot };
-  const { runSync } = buildDeps(readConfig({ env, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
+  const { runSync, runPrune } = buildDeps(readConfig({ env, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     ...sources(turn),
     ...turn.readers,
     files,
@@ -203,11 +206,22 @@ export const runOn = async (disk: FilesFake, turn: Turn, input: Partial<RunSyncI
     prompt,
     logger: createLoggerFake(),
     progress: createProgressFake(),
-    clock: createClockFake(`${turn.day}T10:00:00Z`),
+    clock: createClockFake(`${turn.now ?? turn.day}T10:00:00Z`),
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
+  return { runSync, runPrune, shown: prompt.shown };
+};
+
+// One run at ten of the day of this turn.
+export const runOn = async (disk: FilesFake, turn: Turn, input: Partial<RunSyncInput> = EVERY, files: Files = disk): Promise<Ran> => {
+  const { runSync, shown } = programOn(disk, turn, files);
   const outcome = await runSync({ ...RUN, ...input });
-  return { outcome, shown: prompt.shown.join('\n') };
+  return { outcome, shown: shown.join('\n') };
+};
+
+// The command `prune` on that day.
+export const pruneOn = async (disk: FilesFake, turn: Turn, days: number): Promise<void> => {
+  await programOn(disk, turn, disk).runPrune({ days, dryRun: false, skip: [], keepFolders: [], keepList: new Set() });
 };
 
 export const emptyDisk = (): FilesFake => withFolders(createFilesFake());

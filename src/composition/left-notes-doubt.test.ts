@@ -3,6 +3,7 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
 import { ASKED, EVERY, LIST, archivedIn, emptyDisk, linesOf, notesIn, runOn } from '../test-helpers/left-notes-world.ts';
 import type { Turn } from '../test-helpers/left-notes-world.ts';
+import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
 
 const FIRST: Turn = { day: '2026-09-10' };
@@ -162,6 +163,19 @@ describe('a note that a stopped run left', () => {
     expect(notesIn(disk)).toEqual(['kb/Planner/Office/To do/Book newer.md']);
     expect(shown).toContain('Moved to kb/_archive/: kb/Planner/Move/To do/Book new.md.');
     expect(linesOf(disk)).toStrictEqual([]);
+  });
+
+  it('waits for its own plan, also when another plan is read completely', async () => {
+    const disk = emptyDisk();
+    await killedAt(disk, FIRST, ASKED['plan'], '/Book.md');
+    const list = linesOf(disk);
+    const other = createPlanReaderFake({ plans: [{ id: 'p2', title: 'Office', groupId: 'g1' }], buckets: { p2: [] }, tasks: { p2: [] } });
+
+    const { outcome } = await runOn(disk, { ...CHANGED, readers: { plan: other } }, { planId: 'p2' });
+
+    expect(outcome.ok).toBe(true);
+    expect(notesIn(disk)).toEqual(['kb/Planner/Move/To do/Book.md']);
+    expect(linesOf(disk)).toEqual(list);
   });
 
   it('is found when its source got another name before its first record was saved', async () => {
