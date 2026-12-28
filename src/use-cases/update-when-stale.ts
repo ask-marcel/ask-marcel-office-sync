@@ -22,6 +22,8 @@ import { pruneAfter } from './run-prune.ts';
 import type { PruneOutcome, PruneRequest } from './run-prune.ts';
 import type { Result } from '../domain/result.ts';
 import type { RunFailure } from './run-sync.ts';
+import { leftCopiesLine } from './repairs.ts';
+import type { CopiesByCause } from './unnamed-copies.ts';
 
 export const LAST_UPDATE_FILE = '.last-update.json';
 
@@ -43,6 +45,8 @@ export type UpdateWhenStaleDeps = {
   readonly prompt: Prompt;
   readonly view: Pick<PickerView, 'stillFresh' | 'changeFile' | 'problemFile'>;
   readonly kbRoot: string;
+  // The copies that a run before this one made and did not name, for example since a source had to stop.
+  readonly leftCopies?: () => Promise<CopiesByCause>;
   // The record of this run is on the disk, so what it names is told.
   readonly recorded?: () => Promise<void>;
   // The screen and the record say where each changed file went that a prune did not delete.
@@ -71,7 +75,7 @@ const heldRecord = async (deps: UpdateWhenStaleDeps): Promise<LastUpdate> => {
 
 // A run that got to the end: `unwritten` says that its problem file is not whole.
 // `kept`: where the prune after it moved what somebody had changed.
-type Ended = { readonly at: string; readonly ran: ReadonlyArray<SourceRun>; readonly unwritten: boolean; readonly kept: ReadonlyArray<string> };
+type Ended = { readonly at: string; readonly ran: ReadonlyArray<SourceRun>; readonly unwritten: boolean; readonly kept: ReadonlyArray<string>; readonly left?: CopiesByCause };
 
 // Whole minutes since the last update started, or no end of them when there is no record or its time
 // is ahead of the clock: a clock set back must not turn every update after it off.
@@ -96,11 +100,9 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 // named run, a sync from the picker or an update of some kinds is the last run only, and keeps the
 // time of the last full update.
 // The mark of a problem file that is not whole belongs to the last full update, as its time does.
-const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten, kept }: Ended): Promise<string> => {
-  const changed = changedNotesOf(
-    deps.kbRoot,
-    ran.flatMap(({ changedNotes = [] }) => changedNotes)
-  );
+const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten, kept, left }: Ended): Promise<string> => {
+  const stopped = [...(left?.changed ?? []), ...(left?.again ?? [])].filter((copy) => copy.endsWith('.md'));
+  const changed = changedNotesOf(deps.kbRoot, [...new Set([...ran.flatMap(({ changedNotes = [] }) => changedNotes), ...stopped])]);
   const notes = { changed, kept: changedNotesOf(deps.kbRoot, kept) };
   if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, notes);
   const held = await heldRecord(deps);
@@ -120,7 +122,11 @@ const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, ended: Ended)
 
 // After a prune that got to its end, where each changed file went is said on the screen and in the record.
 const keepAndName = async (deps: UpdateWhenStaleDeps, input: UpdateInput, cleaned: PruneOutcome | undefined, ended: Ended): Promise<void> => {
-  const isKept = await keep(deps, input, ended);
+  const left = input.dryRun ? undefined : await deps.leftCopies?.();
+  const isKept = await keep(deps, input, { ...ended, left });
+  // Without the record the next run names them, so they are named one time.
+  const line = isKept && left ? leftCopiesLine(deps.kbRoot, left) : undefined;
+  if (line !== undefined) deps.prompt.show(line);
   if (isKept && cleaned?.ok === true) await deps.named?.();
 };
 

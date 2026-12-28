@@ -145,6 +145,7 @@ import { createWordGuard } from '../use-cases/word-guard.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { createRunRefusals } from '../use-cases/run-refusals.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
+import { createUnnamedCopies } from '../use-cases/unnamed-copies.ts';
 import { createUnrecordedNotes } from '../use-cases/unrecorded-notes.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
@@ -189,6 +190,12 @@ export type DepOverrides = {
   readonly beforeWrite?: () => Promise<void>;
   // The clock in milliseconds that says how long a save of a record took. A test gives one on which each save is slow.
   readonly saveClock?: () => number;
+};
+
+// Adds a line on the disk of a test that has no other way for it.
+const addingTo = async (files: Files, path: string, text: string): ReturnType<AppendText> => {
+  const held = await files.readText(path);
+  return files.writeText(path, `${held.ok ? held.value : ''}${text}`);
 };
 
 const NO_LOOK = async (): Promise<void> => undefined;
@@ -390,17 +397,25 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     given(overrides.files, () => real.files),
     config.kbRoot
   );
-  const repairs = createRepairs();
-  const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
-  const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, withArchive: true, logger, now: () => performance.now() });
-  const words = createWordGuard({ texts, copyOf: createOldCopies({ files: disk, clock, kbRoot: config.kbRoot, repairs }), kbRoot: config.kbRoot });
-  const kept = withKbRoot(
-    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
-    config.kbRoot
-  );
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removable = removableWithinKb(
     given(overrides.pruneDisk?.remove, () => real.removeFile),
+    config.kbRoot
+  );
+  const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
+  // Ends only when the line is safely on the disk.
+  const appendSafely: AppendText = given(overrides.runFolders?.appendText, () =>
+    overrides.files === undefined ? real.appendSafely : async (path, text) => addingTo(disk, path, text)
+  );
+  // A test can give a disk with no delete.
+  const removeList: RemoveFile = overrides.files === undefined || overrides.pruneDisk !== undefined ? removable : async (path) => disk.writeText(path, '');
+  const unnamed = createUnnamedCopies({ files: disk, append: appendSafely, remove: removeList, logger, kbRoot: config.kbRoot });
+  const repairs = createRepairs(unnamed);
+  const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
+  const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, withArchive: true, logger, now: () => performance.now() });
+  const words = createWordGuard({ texts, copyOf: createOldCopies({ files: disk, clock, kbRoot: config.kbRoot, repairs }), unnamed, kbRoot: config.kbRoot });
+  const kept = withKbRoot(
+    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
     config.kbRoot
   );
   const moves = createKeptMoves({ files: disk, remove: removable, kbRoot: config.kbRoot });
@@ -429,7 +444,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
   const refusals = createRunRefusals();
   const files = refusals.over(whileRunning(ledger.files, waits));
-  const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
   const appendRow: AppendText = async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text));
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
@@ -720,7 +734,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     waits,
     states,
     started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)),
-    ended: texts.save,
+    ended: async (isWhole) => {
+      unnamed.sourceDone(isWhole);
+      await texts.save();
+    },
     stopped: progress.done,
   });
   const reach = sinceAt(files, logger, config.kbRoot, config.timezone);
@@ -861,6 +878,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     storedSince: reach.storedSince,
   });
   const writeProblems = createWriteProblemFile({ files, logger, kbRoot: config.kbRoot });
+  // The record of this run names each copy, so the list of those that no run named can go.
+  let isRecorded = false;
   const updateWhenStale = createUpdateWhenStale({
     runSync: runAll,
     files,
@@ -872,15 +891,22 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     openChangeLog,
     openProblemLog: createOpenProblemLog({ appendText: runFolders.appendText, onDisk, kbRoot: config.kbRoot }),
     writeProblems,
-    recorded: texts.settleTold,
+    leftCopies: unnamed.left,
+    recorded: async () => {
+      isRecorded = true;
+      await texts.settleTold(await unnamed.stillHeld());
+    },
     prune,
     pruneView: PRUNE_VIEW,
     named: moves.named,
   });
   const runSync: UpdateWhenStale = async (input) => {
+    isRecorded = false;
     repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune), ledger.canDelete);
     const outcome = await updateWhenStale(input);
-    return withUnwrittenPages(outcome, await endTexts());
+    const refused = await endTexts();
+    if (isRecorded) await unnamed.named();
+    return withUnwrittenPages(outcome, refused);
   };
   const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile, named: moves.named });
   const runPrune: RunPrune = async (input) => {
@@ -888,6 +914,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     warnOfZone();
     const pruned = await pruneAlone(input);
     const stuck = await endTexts();
+    if (!input.dryRun) await unnamed.shown();
     if (!pruned.ok || stuck === 0) return pruned;
     return ok([...pruned.value, { source: 'pages', pruned: 0, kept: 0, bytes: 0, stuck, lines: [] }]);
   };

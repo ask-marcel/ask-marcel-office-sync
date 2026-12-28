@@ -27,7 +27,8 @@ export type NoteTexts = {
   // The disk did not let this text go, and this run has named its copy. It counts from `settleTold` on: a run that does not
   // come to its end told nobody.
   readonly tell: (path: string, held: Content) => void;
-  readonly settleTold: () => Promise<void>;
+  // `earlier`: the notes of the copies that earlier runs made and this one named, with the code of the text that each still has.
+  readonly settleTold: (earlier?: ReadonlyArray<{ readonly note: string; readonly code: string }>) => Promise<void>;
   // Saves what is new, at the end of a source or of a run.
   readonly save: () => Promise<void>;
 };
@@ -157,8 +158,8 @@ export const createNoteTexts = ({ files, kbRoot, withArchive = false, logger, no
     tell: (path, held) => {
       if (isKept(path) && !isAside(path)) telling.set(path, contentCode(held));
     },
-    settleTold: async () => {
-      for (const [path, code] of telling) {
+    settleTold: async (earlier = []) => {
+      for (const [path, code] of [...earlier.map((one) => [one.note, one.code] as const), ...telling]) {
         const { record, note } = await at(path);
         record.isNew ||= record.told.get(note) !== code;
         record.told.set(note, code);

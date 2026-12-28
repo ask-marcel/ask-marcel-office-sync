@@ -6,6 +6,7 @@ import { textHash } from '../domain/content-hash.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
+import type { CopiesByCause, UnnamedCopies } from './unnamed-copies.ts';
 import type { WordGuard } from './word-guard.ts';
 
 // `isKept` says that a copy of it is under the archive.
@@ -35,7 +36,8 @@ export type Repairs = {
   // The old note, when a write of this source did not settle it: another write of the same note can follow.
   readonly before: (path: string) => Before | undefined;
   readonly remember: (path: string, before: Before) => void;
-  readonly copied: (copy: string) => void;
+  // `of`: the note that was copied, and what it held.
+  readonly copied: (copy: string, of?: { readonly note: string; readonly held: string }) => Promise<void>;
   // The copies since the last start. A source that is stopped never ends, so they are read while it still works.
   readonly copies: () => ReadonlyArray<string>;
   // The first day folder of the archive that the prune at the end of this run leaves, and what tells of a file there that a
@@ -56,7 +58,8 @@ const TITLED = [CATEGORY_FOLDER.todo, CATEGORY_FOLDER.notebook, CATEGORY_FOLDER.
 const isTitled = (folder: string): boolean => TITLED.includes(folder.split('/').at(-2) ?? '') || folder.split('/').at(-1) === CALENDAR_NAME;
 const isDrawn = (place: ReadonlyArray<string>, isPart: boolean): boolean => DRAWN.has(place.at(-1) ?? '') && place.length <= (isPart ? 1 : 2);
 
-export const createRepairs = (): Repairs => {
+// `unnamed` writes each copy down until a run that ends has named it.
+export const createRepairs = (unnamed?: Pick<UnnamedCopies, 'add'>): Repairs => {
   const named = new Set<string>();
   const texts = new Map<string, string>();
   const folders: { readonly start: string; readonly isPart: boolean }[] = [];
@@ -95,8 +98,9 @@ export const createRepairs = (): Repairs => {
     remember: (path, before) => {
       held.set(path, before);
     },
-    copied: (copy) => {
+    copied: async (copy, of) => {
       copies.push(copy);
+      await unnamed?.add(copy, 'again', of);
     },
     copies: () => copies,
     keepArchiveFrom: (day, canDelete) => {
@@ -124,6 +128,12 @@ const changedNotesIn = (words: Pick<WordGuard, 'kept'> | undefined, told: Readon
 // app always has, knows them all.
 const notesForPrograms = (words: Pick<WordGuard, 'kept'> | undefined, repaired: ReadonlyArray<string>): ReadonlyArray<string> =>
   words === undefined ? [] : [...new Set([...changedNotesIn(words, []), ...repaired.filter(isNote)])];
+
+// What earlier runs copied and did not name, for example since a source had to stop: said by the first run that comes to its end.
+export const leftCopiesLine = (kbRoot: string, { changed, unknown, again }: CopiesByCause): string | undefined => {
+  const lines = [putAsideLine(kbRoot, again), wordsLine(kbRoot, { kept: () => ({ changed, unknown }) }, again)].filter((line) => line !== undefined);
+  return lines.length === 0 ? undefined : `Not said before: ${lines.join(' ')}`;
+};
 
 // What was copied before a write, in one sentence for each cause. `told`: the copies that a repair tells of itself.
 export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined, told: ReadonlyArray<string> = []): string | undefined => {

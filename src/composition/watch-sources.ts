@@ -37,7 +37,8 @@ export type WatchSourcesDeps = {
   readonly states: Pick<PacedStates, 'during'>;
   readonly started: (kind: SourceKind) => void;
   // Saves what the source leaves for the next run, also when it had to stop.
-  readonly ended?: () => Promise<void>;
+  // `isWhole`: it came to its end, and the disk took its last save.
+  readonly ended?: (isWhole: boolean) => Promise<void>;
   // The bar of a source that stopped goes, since the source itself does nothing more.
   readonly stopped: () => void;
 };
@@ -53,7 +54,7 @@ export const createWatchSources =
     deps.started(kind);
     const work = async (): ReturnType<typeof sync> => sync(input);
     const { done, saved } = await deps.states.during(async () => deps.waits.source(kind, work));
-    await deps.ended?.();
+    await deps.ended?.(saved.ok && done?.ok === true);
     if (done === undefined) {
       deps.stopped();
       return err({ step: 'waits', cause: 'throttled', message: TOO_LONG });

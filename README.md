@@ -222,7 +222,8 @@ notes and the folders of their copies:
 ```
 
 The field is of the run in `last_run`, and it is not there when there was no such note. It counts each note that was not as the run
-before had recorded it, and each note that a repair wrote again and copied before. It does not count the pages of the
+before had recorded it, and each note that a repair wrote again and copied before. It also counts such a note of an earlier run
+that did not name it, for example because the disk refused the last save of its source. It does not count the pages of the
 whole copy, such as `kb/_sync-report.md`, and not the notes that were copied because no record knows them, as in the first
 update from an older version.
 
@@ -764,6 +765,9 @@ kb/
                                     file or one mail conversation)
   .kept-moves.json                  changed files that a stopped prune moved and that no run has named yet
                                     (see Prune old notes); only when there was one
+  .unnamed-copies.jsonl             copies in _archive/ that no run has named yet, for example because a source
+                                    had to stop; the first run that gets to the end names them and deletes the list
+                                    (when the disk refuses this list too, no run names the copy: look in _archive/)
   _archive/kept/...                 old notes and files that you changed: a prune moved them here and did not
                                     delete them (see Prune old notes)
   _archive/2026-10-13/...           the earlier copy of each file, under the day of the run that
