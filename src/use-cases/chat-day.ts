@@ -1,5 +1,4 @@
 import { rewritten } from '../domain/added-lines.ts';
-import type { Rewritten } from '../domain/added-lines.ts';
 import { markAfter } from '../domain/repair-mark.ts';
 import type { ChatKind } from '../domain/chat.ts';
 import { renderDayNote } from '../domain/chat-document.ts';
@@ -26,6 +25,7 @@ import type { Logger } from './ports/logger.ts';
 import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { heldInPlace, lastAside, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import type { Move } from './put-aside.ts';
 import type { Repairs } from './repairs.ts';
 import type { WriteDown } from './put-aside.ts';
 import { linkedFiles, refusedForGood, writeLinkCards } from './thread-links.ts';
@@ -231,23 +231,27 @@ const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | 
 const writtenByStopped = (before: DayRecord | undefined, messages: ReadonlyArray<ChatMessage>): boolean =>
   before?.ids !== undefined && JSON.stringify(before.ids) !== JSON.stringify(dayIds(messages));
 
+// `tell`: what tells of the copy, when somebody had written in the note before.
+type NextNote = { readonly text: string; readonly tell?: Repairs['copied'] };
+
 // The note to write, with the lines that somebody wrote below the one that a repair writes again. Nobody knows what
 // somebody wrote in one that the disk does not give now, so the day waits.
-const nextOf = async ({ files, repairs }: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<Result<Rewritten, FilesError>> => {
-  const asItComes: Rewritten = { text: document, keepsOld: false };
+const nextOf = async ({ files, repairs }: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<Result<NextNote, FilesError>> => {
+  const asItComes: NextNote = { text: document };
   if (before === undefined || repairs?.isNamed(before.file) !== true) return ok(asItComes);
   const held = await files.readText(before.file);
   if (held.ok) {
     files.carry?.(file, [before.file]);
-    return ok(rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs.reasons()));
+    const { text, keepsOld } = rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs.reasons());
+    return ok(keepsOld ? { text, tell: repairs.copied } : { text });
   }
   return held.error.kind === 'not-found' ? ok(asItComes) : held;
 };
 
 // Where the note before went, told as a copy when somebody had written in it.
-const archivedAt = async ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived: string | undefined): Promise<string | undefined> => {
-  if (keepsOld && archived !== undefined) await repairs?.copied(archived);
-  return archived;
+const toldOf = async ({ tell }: NextNote, moved: ReadonlyArray<Move>): Promise<string | undefined> => {
+  for (const { to } of moved) await tell?.(to);
+  return moved[0]?.to;
 };
 
 // The note as it was goes aside first, under the day of the run, and comes back when the write fails.
@@ -263,7 +267,7 @@ const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | un
   const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, next.text));
   if (refused === undefined) {
     await letGo(deps, aside);
-    return { archived: await archivedAt(deps, next, aside.moved[0]?.to) };
+    return { archived: await toldOf(next, aside.moved) };
   }
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
   return { refused };
