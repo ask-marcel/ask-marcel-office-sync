@@ -13,7 +13,8 @@ import { parseJson } from './utilities/parse-json.ts';
 export const NEW_NOTES_FILE = '.new-notes.jsonl';
 
 // `path`: from the folder of the knowledge base. `code`: that of the text or of the bytes. `day`: the one of the write, in UTC.
-export type NewNote = { readonly path: string; readonly code: string; readonly day: string };
+// `source`: the kind and the id, since a source can have another name, and so another folder, when the next run reads it.
+export type NewNote = { readonly path: string; readonly code: string; readonly day: string; readonly source: string };
 
 // A library of a site, a Loop workspace or a OneDrive saves its list of work first, so each of its files comes to its place again.
 const { group, todo, team, notebook, lists, plan } = CATEGORY_FOLDER;
@@ -28,16 +29,16 @@ export const isNewNotePath = (path: string): boolean => {
   return isPlain && WATCHED.has(segments[0] ?? '') && !/^[_.]/.test(last) && !segments.includes('_meta') && !isDrawnPage(path);
 };
 
-export const newNoteLine = ({ path, code, day }: NewNote): string => `${JSON.stringify({ path, code, day })}\n`;
+export const newNoteLine = ({ path, code, day, source }: NewNote): string => `${JSON.stringify({ path, code, day, source })}\n`;
 
 const CODE = /^[0-9a-f]{32}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const noteIn = (line: string): ReadonlyArray<NewNote> => {
   const parsed = parseJson(line);
-  const { path, code, day }: Partial<Record<string, unknown>> = parsed.ok && typeof parsed.value === 'object' ? { ...parsed.value } : {};
-  if (typeof path !== 'string' || typeof code !== 'string' || typeof day !== 'string') return [];
-  return isNewNotePath(path) && CODE.test(code) && DAY.test(day) ? [{ path, code, day }] : [];
+  const { path, code, day, source }: Partial<Record<string, unknown>> = parsed.ok && typeof parsed.value === 'object' ? { ...parsed.value } : {};
+  if (typeof path !== 'string' || typeof code !== 'string' || typeof day !== 'string' || typeof source !== 'string') return [];
+  return isNewNotePath(path) && CODE.test(code) && DAY.test(day) ? [{ path, code, day, source }] : [];
 };
 
 // Each line by itself: one that is cut or damaged says nothing, and its note stays where it is.

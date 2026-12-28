@@ -23,12 +23,19 @@ export type LeftNotesDeps = {
   readonly kbRoot: string;
 };
 
-// What the run of one source asked the disk for, and the folders whose record it saved.
-export type Seen = { readonly touched: Set<string>; readonly folders: Set<string> };
+// The source of a run, what it asked the disk for, and the folders whose record it saved.
+export type Seen = { readonly source: string; readonly touched: Set<string>; readonly folders: Set<string> };
 
-// Whether Microsoft and the disk gave everything of the source. What one of them refused can come back to its place in a later run.
-const isWhole = ({ summary, notes, refusedParts, unlisted }: SourceRun): boolean =>
-  summary.failed === 0 && summary.queued === 0 && notes.failed.length === 0 && notes.givenUp.length === 0 && refusedParts === undefined && unlisted === undefined;
+// Whether Microsoft and the disk gave everything of the source: only when the source says so itself, and nothing that it tells says
+// otherwise. What one of them refused can come back to its place in a later run.
+const isWhole = ({ isComplete, summary, notes, refusedParts, unlisted }: SourceRun): boolean =>
+  isComplete === true &&
+  summary.failed === 0 &&
+  summary.queued === 0 &&
+  notes.failed.length === 0 &&
+  notes.givenUp.length === 0 &&
+  refusedParts === undefined &&
+  unlisted === undefined;
 
 type Judged = { readonly keeps: ReadonlyArray<NewNote>; readonly unnamed: ReadonlyArray<NewNote>; readonly names: ReadonlySet<string> };
 
@@ -42,13 +49,23 @@ export const createLeftNotes = ({ disk, records, remove, setAside, isOwn, today,
   const list = `${kbRoot}/${NEW_NOTES_FILE}`;
   const inKb = (path: string): string => path.slice(kbRoot.length + 1);
 
+  // The names in the records of these folders. The one of a source with another name now has no record, or another source has it.
+  const namesIn = async (folders: ReadonlySet<string>, saved: ReadonlySet<string>): Promise<ReadonlySet<string> | undefined> => {
+    const names = new Set<string>();
+    for (const folder of folders) {
+      const record = await records.readText(`${kbRoot}/${folder}/${STATE_FILE_NAME}`);
+      if (!record.ok && (saved.has(folder) || record.error.kind !== 'not-found')) return undefined;
+      if (record.ok) for (const name of namesInRecord(record.value, kbRoot, folder)) names.add(name);
+    }
+    return names;
+  };
+
   // The lines that say something still, and the files that no record names.
-  const judge = async (lines: ReadonlyArray<NewNote>, folder: string, { touched }: Seen, whole: boolean): Promise<Judged> => {
+  const judge = async (lines: ReadonlyArray<NewNote>, { touched, folders }: Seen, whole: boolean): Promise<Judged> => {
     const open = lines.filter(({ path }) => !(whole && touched.has(asCompared(path))));
     if (open.length === 0) return { keeps: [], unnamed: [], names: new Set() };
-    const record = await records.readText(`${kbRoot}/${folder}/${STATE_FILE_NAME}`);
-    if (!record.ok) return { keeps: open, unnamed: [], names: new Set() };
-    const names = namesInRecord(record.value, kbRoot, folder);
+    const names = await namesIn(new Set([...folders, ...open.map(({ path }) => sourceFolderOf(path))]), folders);
+    if (names === undefined) return { keeps: open, unnamed: [], names: new Set() };
     const unnamed = open.filter(({ path }) => !names.has(asCompared(path)));
     return whole ? { keeps: [], unnamed, names } : { keeps: unnamed, unnamed: [], names };
   };
@@ -99,16 +116,14 @@ export const createLeftNotes = ({ disk, records, remove, setAside, isOwn, today,
     const text = await disk.readText(list);
     if (!text.ok) return { moved: [], stayed: [] };
     const lines = parseNewNotes(text.value).filter((line) => isWaitingStill(line, today()));
-    const isOf = (folder: string, { path }: NewNote): boolean => sourceFolderOf(path) === folder && covers(path);
-    const left: Settled[] = [];
-    for (const folder of now.folders) {
-      const own = lines.filter((line) => isOf(folder, line));
-      if (own.length > 0) left.push(await moveLeft(await judge(own, folder, now, isWhole(run))));
-    }
-    const others = lines.filter((line) => ![...now.folders].some((folder) => isOf(folder, line)));
-    const keeps = [...others, ...left.flatMap((one) => one.keeps)];
+    // Another source made a file at this place too: then it is the one to say whose it is.
+    const isTaken = ({ path }: NewNote): boolean => lines.some((line) => line.path === path && line.source !== now.source);
+    const isMine = (line: NewNote): boolean => now.folders.size > 0 && line.source === now.source && covers(line.path);
+    const own = lines.filter((line) => isMine(line) && !isTaken(line));
+    const left = await moveLeft(await judge(own, now, isWhole(run)));
+    const keeps = [...lines.filter((line) => !isMine(line)), ...left.keeps];
     const next = keeps.map(newNoteLine).join('');
     if (next !== text.value) await save(keeps);
-    return { moved: left.flatMap(({ moved }) => moved), stayed: left.flatMap(({ stayed }) => stayed) };
+    return { moved: left.moved, stayed: left.stayed };
   };
 };

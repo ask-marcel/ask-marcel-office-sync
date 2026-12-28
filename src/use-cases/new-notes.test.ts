@@ -19,10 +19,10 @@ const STATE = 'kb/People/.sync-state.json';
 const OLD = 'kb/People/Old.md';
 const TODAY = '2026-09-10';
 const EMPTY = { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
-const WHOLE: SourceRun = { id: 'people', kind: 'people', source: 'People', summary: EMPTY, notes: { skipped: [], failed: [], givenUp: [], archived: [] } };
-const lineOf = (path: string, content: Content): string => newNoteLine({ path, code: contentCode(content), day: TODAY });
+const WHOLE: SourceRun = { id: 'people', kind: 'people', source: 'People', summary: EMPTY, notes: { skipped: [], failed: [], givenUp: [], archived: [] }, isComplete: true };
+const lineOf = (path: string, content: Content, source = 'people'): string => newNoteLine({ path, code: contentCode(content), day: TODAY, source });
 const LINE = lineOf('People/Old.md', 'old');
-const OTHERS = lineOf('Mailbox/a.md', 'old') + lineOf('Mailbox/b.md', 'old');
+const OTHERS = lineOf('Mailbox/a.md', 'old', 'mailbox') + lineOf('Mailbox/b.md', 'old', 'mailbox');
 const UNSAVED: LoggerFake['calls'] = [{ level: 'warn', event: 'new-notes.unsaved', meta: { cause: 'write-failed' } }];
 
 type World = {
@@ -81,7 +81,7 @@ const run = async (
     ...deps,
   });
   const files = notes.over(notes.under(logged));
-  const done = await notes.after(async () => {
+  const done = await notes.after({ kind: 'people' }, async () => {
     await work(files);
     // What the disk refuses, under the same look.
     await refused?.(notes.over({ ...logged, ...layer }));
@@ -183,6 +183,70 @@ describe('a line of an earlier run', () => {
     expect(remarkOf(done)).toContain('2 files that');
   });
 
+  it('is judged when its source has another folder now, and waits when the record of the old one cannot be read', async () => {
+    const line = lineOf('Planner/Move/Book.md', 'old');
+    const refused: NewNotesDeps['records'] = {
+      readText: async (path) => (path.startsWith('kb/Planner/') ? err({ kind: 'read-failed', path, message: 'busy' }) : ok('{}')),
+    };
+    const worlds: ReadonlyArray<readonly [Partial<NewNotesDeps>, string | undefined]> = [
+      [{}, 'kb/Planner/Move/Book.md'],
+      [{ records: refused }, undefined],
+    ];
+    for (const [deps, moved] of worlds) {
+      const disk = createFilesFake({ texts: { [LIST]: line, 'kb/Planner/Move/Book.md': 'old' } });
+      const done = await run(nothing, { disk, deps });
+      expect(remarkOf(done)?.includes(`Moved to kb/_archive/: ${moved}.`) ?? false).toBe(moved !== undefined);
+      expect(disk.written.get(LIST)).toBe(moved === undefined ? line : undefined);
+    }
+  });
+
+  it('is left to the source that has its place now, by its record or by a line', async () => {
+    const line = lineOf('Planner/Move/Book.md', 'old');
+    const theirs = lineOf('Planner/Move/Book.md', 'theirs', 'plan:p2');
+    const place = { 'kb/Planner/Move/Book.md': 'old' };
+    const worlds = [
+      { texts: { ...place, [LIST]: line, 'kb/Planner/Move/.sync-state.json': '{"file":"Book.md"}' }, left: undefined },
+      { texts: { ...place, [LIST]: line + theirs }, left: theirs },
+    ];
+    for (const { texts, left } of worlds) {
+      const disk = createFilesFake({ texts });
+      expect(remarkOf(await run(nothing, { disk }))).toBeUndefined();
+      expect(disk.written.get(LIST)).toBe(left);
+    }
+  });
+
+  it('waits for a source that saved no record', async () => {
+    const disk = withOld();
+    const notes = createNewNotes({
+      ...{ disk, records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
+    });
+    expect(await notes.after({ kind: 'people' }, async () => ok(WHOLE))({ dryRun: false })).toEqual(ok(WHOLE));
+    expect(disk.written.get(LIST)).toBe(LINE);
+  });
+
+  it('is judged only when every line of the run is on the disk', async () => {
+    const steps: string[] = [];
+    const disk = withOld();
+    const notes = createNewNotes({
+      ...{ records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
+      ...{ isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
+      disk: { ...disk, readText: async (path) => (steps.push(`read ${path}`), disk.readText(path)) },
+      append: async () => {
+        await Bun.sleep(5);
+        steps.push('line');
+        return ok(undefined);
+      },
+    });
+    // The source ends while one of its notes is on its way.
+    await notes.after({ kind: 'people' }, async () => {
+      void notes.under(disk).writeText('kb/People/Ben.md', 'Ben');
+      await Bun.sleep(1);
+      return ok(WHOLE);
+    })({ dryRun: false });
+    expect(steps).toEqual([`read ${LIST}`, 'line', `read ${LIST}`]);
+  });
+
   it('tells of the bytes of a file too', async () => {
     const bytes = new Uint8Array([1, 2]);
     const disk = createFilesFake({ texts: { [LIST]: lineOf('People/a.docx', bytes) } });
@@ -258,6 +322,7 @@ describe('a line of an earlier run', () => {
   });
 
   const parts: ReadonlyArray<readonly [string, Partial<SourceRun>]> = [
+    ['the source does not say that it was', { isComplete: undefined }],
     ['an item failed', { summary: { ...EMPTY, failed: 1 } }],
     ['an item waits', { summary: { ...EMPTY, queued: 1 } }],
     ['a refusal was named', { notes: { ...WHOLE.notes, failed: [{ path: 'a', reason: 'b' }] } }],
@@ -299,8 +364,8 @@ describe('a line of an earlier run', () => {
       ...{ disk, records: disk, remove: async () => ok(undefined), setAside: async () => ({ moved: [], failed: [] }), canHoldWords: () => false },
       ...{ append: disk.writeText, isOwn: nothing, today: () => TODAY, logger: createLoggerFake(), kbRoot: 'kb' },
     });
-    await notes.after(async () => err({ step: 'a', cause: 'b', message: 'c' }))({ dryRun: false });
-    await notes.after(async () => {
+    await notes.after({ kind: 'people' }, async () => err({ step: 'a', cause: 'b', message: 'c' }))({ dryRun: false });
+    await notes.after({ kind: 'people' }, async () => {
       await notes.over({ ...disk, writeText: async () => ok(undefined) }).writeText(STATE, '{}');
       return ok(WHOLE);
     })({ dryRun: true });
@@ -308,7 +373,7 @@ describe('a line of an earlier run', () => {
   });
 
   it('counts by any of the texts that were written down for the note', async () => {
-    const other = newNoteLine({ path: 'People/Old.md', code: contentCode('other'), day: TODAY });
+    const other = newNoteLine({ path: 'People/Old.md', code: contentCode('other'), day: TODAY, source: 'people' });
     expect(remarkOf(await run(nothing, { disk: withOld(LINE + other) }))).toContain('1 file that');
     expect(remarkOf(await run(nothing, { disk: withOld(other) }))).toContain('Still in place: kb/People/Old.md.');
   });
