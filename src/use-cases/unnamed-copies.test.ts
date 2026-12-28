@@ -64,6 +64,19 @@ describe('the copies that a run did not name', () => {
     expect(files.written.has(LIST)).toBe(false);
   });
 
+  it('stay in the list, each on a line of its own, when a source had to stop after two of them', async () => {
+    const files = withCopies();
+    const { copies } = over(files);
+    await copies.add(A, 'changed');
+    copies.sourceDone(true);
+    await copies.add(B, 'unknown');
+    await copies.add(C, 'again');
+    copies.sourceDone(false);
+    await copies.named();
+
+    expect(await over(files).copies.left()).toEqual({ ...NONE, unknown: [B], again: [C] });
+  });
+
   it('stop nothing when the disk refuses the list, and the log says it', async () => {
     const files = withCopies();
     await over(files).copies.add(A, 'changed');
@@ -71,8 +84,8 @@ describe('the copies that a run did not name', () => {
     await copies.add(B, 'changed');
     await copies.named();
 
-    const entry = { level: 'warn', event: 'unnamed-copies.unsaved', meta: { path: LIST, cause: 'write-failed' } };
-    expect(logger.calls).toMatchObject([entry, entry]);
+    const said = logger.calls.map(({ level, event, meta }) => [level, event, meta]);
+    expect(said).toEqual([1, 2].map(() => ['warn', 'unnamed-copies.unsaved', { path: LIST, cause: 'write-failed' }]));
     expect(await copies.left()).toEqual({ ...NONE, changed: [A] });
   });
 
