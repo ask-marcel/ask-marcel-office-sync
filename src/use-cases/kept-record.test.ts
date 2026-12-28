@@ -135,7 +135,15 @@ describe('an update after that', () => {
   });
 
   it('drops a field that is not in this form', async () => {
-    const bad = [7, null, { count: '1', folders: [] }, { count: 1, folders: 'a' }, { count: 1, folders: [7] }, { ...ONE, run: 7 }];
+    const bad = [
+      7,
+      null,
+      { count: '1', folders: [] },
+      { count: 1, folders: 'a' },
+      { count: 1, folders: [7] },
+      { count: 1, folders: ['_archive/kept', 7], run: MORNING },
+      { ...ONE, run: 7 },
+    ];
     for (const kept of bad) {
       const files = heldBy({ at: MORNING, last_run: MORNING, kept_notes: kept });
       await update(files, NOON);
