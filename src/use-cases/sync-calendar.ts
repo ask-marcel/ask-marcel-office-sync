@@ -1,5 +1,6 @@
 import type { MeetingLine } from '../domain/people-index.ts';
 import { PEOPLE_INDEX, addedText, meetingLine, meetingPeople } from '../domain/people-index.ts';
+import { withComplete } from './complete-run.ts';
 import { redrawPeople } from './people-index.ts';
 import { relative as pathBetween } from 'node:path/posix';
 import { cutShortNotes } from '../domain/page-twice.ts';
@@ -770,7 +771,7 @@ const finish = async (
   const summary = { ...done.summary, failed: done.summary.failed + alsoFailed.length };
   const notes = withGaveUp({ ...done.notes, failed: [...done.notes.failed, ...alsoFailed], givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
-  return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes });
+  return ok(withComplete({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes }, cutShort !== true && deltaLink !== undefined, done.state.retry));
 };
 
 type CalendarRead = EventsDelta & { readonly named?: ReadonlySet<string> };

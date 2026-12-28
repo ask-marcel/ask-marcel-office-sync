@@ -12,6 +12,7 @@ import { agesOf, prunedTodo, todoAge } from '../domain/prune-tasks.ts';
 import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
 import type { PlannedTask, TaskRecord, TodoState } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
+import { withComplete } from './complete-run.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -281,7 +282,7 @@ const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, sta
   await writeIndex(deps, input, roots, tasks, done.state);
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
   await writeReport(deps, input, roots.root, input.list.name, done.summary, notes);
-  return ok({ id: input.list.id, kind: KIND, source: input.list.name, summary: done.summary, notes });
+  return ok(withComplete({ id: input.list.id, kind: KIND, source: input.list.name, summary: done.summary, notes }, true, done.state.retry));
 };
 
 // To Do is read whole each run, so a task a prune deleted is listed again each run: one the state does

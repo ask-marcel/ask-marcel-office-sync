@@ -1,4 +1,5 @@
 import { PEOPLE_INDEX, chatPeople } from '../domain/people-index.ts';
+import { withComplete } from './complete-run.ts';
 import { redrawPeople } from './people-index.ts';
 import { peekAt } from './peek-at.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
@@ -501,5 +502,5 @@ export const createSyncChats =
     const after = progressing.state.retry;
     const notes = withGaveUp({ ...progressing.notes, failed: [...progressing.notes.failed, ...alsoFailed], givenUp: givenUpNotes(after) }, gaveUpChats(loaded.retry, after));
     await writeReport(deps, input, chatsRoot(deps.kbRoot), CHATS_SOURCE.name, summary, notes);
-    return ok({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary, notes });
+    return ok(withComplete({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary, notes }, !cut, after));
   };

@@ -27,6 +27,7 @@ import type { ReportEntry } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { withComplete } from './complete-run.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -504,7 +505,7 @@ const finish = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, be
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, roots.root, input.plan.title, done.summary, notes);
-  return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: done.summary, notes });
+  return ok(withComplete({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: done.summary, notes }, true, done.state.retry));
 };
 
 // What the board lacks before the first card is written. A run that is stopped before the board leaves the words in it to
