@@ -77,4 +77,17 @@ describe('a day of a chat that a repair writes to another place than the note be
     expect((await writeAgain(disk, named())).failed).toStrictEqual([]);
     expect(disk.written.get(NEW)).toContain('My own words.');
   });
+
+  it('tells of the copy when the new note is written, and of none when the disk refuses it, and then the old note is back', async () => {
+    const mine = '# Budget review\n\nMy own words.\n';
+    for (const [refused, told, held] of [
+      [undefined, ['kb/_archive/2026-09-10/Chats/Budget/2026-09-08.md'], undefined],
+      ['Budget review/2026-09-08.md', [], mine],
+    ] as const) {
+      const [disk, repairs] = [createFilesFake({ texts: { [OLD]: mine }, failWritesMatching: refused }), named()];
+      const { failed } = await writeAgain(disk, repairs);
+
+      expect([repairs.copies(), disk.written.get(OLD), failed.length]).toEqual([[...told], held, refused === undefined ? 0 : 1]);
+    }
+  });
 });
