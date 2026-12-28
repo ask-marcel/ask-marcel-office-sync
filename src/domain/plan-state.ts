@@ -85,7 +85,9 @@ export type PlanState = {
   readonly board?: BoardLack;
 } & PruneMark;
 
-const BOARD_LACKS = ['unlabelled', 'unwritten', 'unmended'] as const;
+// `ahead`: it shows a card otherwise than its note, which was refused. It is old when that card goes back to what it was, or when
+// a new one is deleted.
+const BOARD_LACKS = ['unlabelled', 'unwritten', 'unmended', 'ahead'] as const;
 
 export type BoardLack = (typeof BOARD_LACKS)[number];
 
