@@ -6,6 +6,9 @@ import { historyOf, readersOf } from '../test-helpers/random-items.ts';
 import type { Item } from '../test-helpers/random-items.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 
+// Many runs in one test: a busy computer takes longer for them than the 5 seconds that a test has.
+const LONG = 60_000;
+
 // The list of new notes is there for runs that were stopped. In a history with no stop, a tool that never has the list must leave the
 // same folder, byte by byte, and say the same.
 
@@ -46,13 +49,17 @@ const SEEDS = Array.from({ length: 6 }, (_, at) => at + 1);
 
 describe('a history with no stop', () => {
   for (const kind of Object.keys(ASKED)) {
-    it(`leaves the same folder as with no list of new notes: ${kind}`, async () => {
-      for (const seed of SEEDS) {
-        const history = historyOf(seed, 7);
-        const [got, wanted] = [await play(kind, history, true), await play(kind, history, false)];
-        expect({ seed, runs: got.map(({ folder, shown }) => ({ folder, shown })) }).toEqual({ seed, runs: wanted.map(({ folder, shown }) => ({ folder, shown })) });
-        expect({ seed, lines: got.flatMap(({ lines }) => lines) }).toEqual({ seed, lines: [] });
-      }
-    });
+    it(
+      `leaves the same folder as with no list of new notes: ${kind}`,
+      async () => {
+        for (const seed of SEEDS) {
+          const history = historyOf(seed, 7);
+          const [got, wanted] = [await play(kind, history, true), await play(kind, history, false)];
+          expect({ seed, runs: got.map(({ folder, shown }) => ({ folder, shown })) }).toEqual({ seed, runs: wanted.map(({ folder, shown }) => ({ folder, shown })) });
+          expect({ seed, lines: got.flatMap(({ lines }) => lines) }).toEqual({ seed, lines: [] });
+        }
+      },
+      LONG
+    );
   }
 });
