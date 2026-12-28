@@ -118,6 +118,25 @@ describe('the details of a Planner card', () => {
     expect([again.asked, again.run.dayReads]).toEqual([[], undefined]);
   });
 
+  it('are not counted for a card that changed, since that one was read for the change', async () => {
+    const seed: PlanReaderSeed = { labelNames: { [PLAN.id]: new Map([['category1', 'Urgent']]) } };
+    const cards = [card('a'), card('b', { labels: ['category1'] }), card('c')];
+    const files = await copyWith(cards, seed);
+    const renamed: PlanReaderSeed = { labelNames: { [PLAN.id]: new Map([['category1', 'Now']]) } };
+    const texts = { a: 'new a', b: 'new b', c: 'new c' };
+    const { run } = await sync(files, { at: NEXT_DAY, cards: [card('a', { etag: 'W/"a-2"' }), ...cards.slice(1)], texts, seed: renamed });
+    expect(run.dayReads).toEqual({ read: 1, untold: 1 });
+  });
+
+  it('do not count as a new text when only the names of the labels are not known on that day', async () => {
+    const cards = [card('a', { labels: ['category1'] })];
+    const files = await copyWith(cards, { labelNames: { [PLAN.id]: new Map([['category1', 'Urgent']]) } });
+    const state = JSON.parse(files.written.get(STATE) ?? '{}') as { readonly names: object };
+    files.written.set(STATE, JSON.stringify({ ...state, names: { people: {} } }));
+    const { run, rows } = await sync(files, { at: NEXT_DAY, cards, seed: { failLabelNames: { kind: 'throttled', message: 'busy' } } });
+    expect([run.dayReads, rows]).toEqual([{ read: 1, untold: 0 }, []]);
+  });
+
   it('do not count as a new text when only their version changed', async () => {
     const files = await copyWith([card('a')]);
     const { run } = await sync(files, { at: NEXT_DAY, cards: [card('a')], seed: { details: { a: { ...detailsOf('text a'), etag: 'W/"other"' } } } });
@@ -176,6 +195,21 @@ describe('the details of a Planner card', () => {
     expect((await sync(files, { at: LATER, cards, seed: failing })).asked).toStrictEqual([]);
     expect((await sync(files, { at: LATER, cards, seed: { labelNames: { [PLAN.id]: new Map([['category1', 'Urgent']]) } } })).asked).toEqual(['details:a']);
     expect(files.written.get(noteOf('a'))).toContain('  - Urgent\n');
+  });
+
+  it('are read for each note with a wrong day, also when the run that puts them right is killed', async () => {
+    const cards = Array.from({ length: 9 }, (_, at) => card(String(at), { due: '2026-09-30' }));
+    const files = await copyWith(cards);
+    const state = JSON.parse(files.written.get(STATE) ?? '{}') as { readonly tasks: Record<string, { readonly marks: object }> };
+    const wrong = Object.entries(state.tasks).map(([id, task]) => [id, { ...task, seen: undefined, marks: { ...task.marks, due: '2026-09-29' } }]);
+    files.written.set(STATE, JSON.stringify({ ...state, tasks: Object.fromEntries(wrong) }));
+    for (const { id } of cards) files.written.set(noteOf(id), 'a wrong day');
+
+    const killed = killedAfter(files, 5);
+    await sync(files, { at: LATER, cards, deps: { files: killed.files } }).catch(() => 'killed');
+    await sync(files, { at: LATER, cards });
+
+    expect(cards.filter(({ id }) => files.written.get(noteOf(id)) === 'a wrong day')).toStrictEqual([]);
   });
 
   it('are counted by a dry run as before, which keeps nothing', async () => {
@@ -237,6 +271,7 @@ describe('a daily read of many cards that was killed', () => {
     expect(files.written.has(STATE)).toBe(false);
 
     const whole = await copyWith(many);
+    const logger = createLoggerFake();
     let refusals = 2;
     const refusing = {
       ...whole,
@@ -245,9 +280,27 @@ describe('a daily read of many cards that was killed', () => {
         return refusals >= 0 ? err({ kind: 'write-failed', path, message: 'full' } as const) : whole.writeText(path, text);
       },
     };
-    const { asked } = await sync(whole, { at: NEXT_DAY, cards: many, deps: { files: refusing } });
+    const { asked } = await sync(whole, { at: NEXT_DAY, cards: many, deps: { files: refusing, logger } });
     expect(asked).toHaveLength(250);
+    expect(logger.calls.filter(({ event }) => event === 'plan-reads.unsaved').map(({ meta }) => meta)).toEqual([
+      { plan: PLAN.id, cause: 'write-failed' },
+      { plan: PLAN.id, cause: 'write-failed' },
+    ]);
     expect((await sync(whole, { at: NEXT_DAY, cards: many })).asked).toStrictEqual([]);
+  });
+
+  it('is saved on the way only by a run that writes, and only between two parts', async () => {
+    const files = await copyWith(many);
+    const from = files.writeLog.length;
+    await sync(files, { at: NEXT_DAY, cards: many, dryRun: true });
+    expect(files.writeLog.slice(from)).toStrictEqual([]);
+    const two = many.slice(0, 200);
+    const small = await copyWith(two);
+    const before = small.writeLog.length;
+    await sync(small, { at: LATER, cards: two });
+    const inBetween = small.writeLog.length;
+    await sync(small, { at: NEXT_DAY, cards: two });
+    expect(small.writeLog.length - inBetween).toBe(inBetween - before + 1);
   });
 
   it('writes nothing on the way into the folder of a new title', async () => {
@@ -306,6 +359,23 @@ describe('the names of the people on the cards', () => {
     asked.length = 0;
     await syncAll('2026-09-13T08:00:00Z', false);
     expect(asked).toEqual(['sam']);
+  });
+
+  it('are asked for one time for all plans also when the answer is that there is no such person', async () => {
+    const reader = createPlanReaderFake({ tasks: { p1: cards, p2: cards } });
+    const files = createFilesFake();
+    const syncPlan = createSyncPlan({ reader, files, clock: createClockFake(MORNING), logger: createLoggerFake(), progress: createProgressFake(), kbRoot: 'kb' });
+    for (const id of ['p1', 'p2']) await syncPlan({ plan: { ...PLAN, id, title: id }, dryRun: false, concurrency: 1 });
+    expect(reader.calls.filter((call) => call.startsWith('name:'))).toEqual(['name:sam', 'name:ann']);
+  });
+
+  it('come with one read of the details on a day that reads them anyway', async () => {
+    const files = createFilesFake();
+    const busy: PlanReader['userName'] = async () => err({ kind: 'throttled', message: 'busy' });
+    await sync(files, { at: MORNING, cards, reader: { userName: busy } });
+    const { asked } = await sync(files, { at: NEXT_DAY, cards, seed: { names } });
+    expect(asked).toEqual(['details:a', 'name:sam', 'name:ann']);
+    expect(files.written.get(noteOf('a'))).toContain('  - Sam Lee\n');
   });
 
   it('are asked for one time a day also for a person that Microsoft no longer has', async () => {

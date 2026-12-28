@@ -1,5 +1,5 @@
 import { planTaskMarks, showsNoChange } from '../domain/plan-state.ts';
-import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
+import type { PlanState, PlannedTask } from '../domain/plan-state.ts';
 import { labelsOf, taskFingerprint } from '../domain/planner.ts';
 import type { LabelNames, PlanTask, TaskDetails } from '../domain/planner.ts';
 import { UNREAD, isGivenUp, isLeftAlone, lastAsked } from '../domain/retry-ledger.ts';
@@ -44,14 +44,11 @@ export type Due = 'owed' | 'day';
 
 type Asked = { readonly state: PlanState; readonly labels: LabelNames | undefined; readonly day: string };
 
-// A note in another place, or from before the ids were kept.
-const isIncomplete = (record: TaskRecord, file: string): boolean => record.marks === undefined || record.file !== file;
-
 // A card tells of a change of its details by its own version or by what it counts of them. A change of a text alone it need not tell,
-// so each run asks for the details of a task that no run of this day has read. A task in the ledger is asked for as any failure is.
+// so each run asks for the details of a task that no run of this day has read. One that was refused has no read of this day either.
 export const dueDetails = ({ state, labels, day }: Asked, { task, file }: PlannedTask): Due | undefined => {
   const record = state.tasks[task.id];
-  if (record?.seen === undefined || isIncomplete(record, file) || state.retry?.[task.id] !== undefined) return 'owed';
+  if (record?.seen === undefined || record.file !== file) return 'owed';
   const { seen, fingerprint } = record;
   if (!showsNoChange(seen, task)) return 'owed';
   if (labels !== undefined && taskFingerprint(task, { etag: seen.details }, labelsOf(task, labels)) !== fingerprint) return 'owed';
@@ -61,7 +58,7 @@ export const dueDetails = ({ state, labels, day }: Asked, { task, file }: Planne
 // How many tasks were read for the day alone, and how many of them had another text that no card told of.
 export type DayReads = { readonly read: number; readonly untold: number };
 
-export const dayReadsOf = (state: PlanState, reads: ReadonlyArray<{ readonly due?: Due; readonly read: TaskRead }>, labels: LabelNames): DayReads => {
+export const dayReadsOf = (state: PlanState, reads: ReadonlyArray<{ readonly due: Due | undefined; readonly read: TaskRead }>, labels: LabelNames): DayReads => {
   const forDay = reads.flatMap(({ due, read }) => (due === 'day' && read.details !== undefined ? [read] : []));
   const untold = forDay.filter(({ task, details }) => {
     const record = state.tasks[task.id];
