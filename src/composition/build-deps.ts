@@ -89,6 +89,9 @@ import { createRenderThread } from '../use-cases/render-thread.ts';
 import { GROUP_STATE_FILE, createSyncGroup, groupRoot } from '../use-cases/sync-group.ts';
 import { createSyncTodo } from '../use-cases/sync-todo.ts';
 import { createSyncTeam } from '../use-cases/sync-team.ts';
+import type { SyncTeamInput } from '../use-cases/sync-team.ts';
+import { safeSegment } from '../domain/kb-path.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { createSyncMailbox, mailStatePath } from '../use-cases/sync-mailbox.ts';
@@ -140,7 +143,9 @@ import { createRepairs, createSyncRepaired, wordsLine } from '../use-cases/repai
 import { createKeptMoves } from '../use-cases/kept-moves.ts';
 import { createOwnWords, removeOwn } from '../use-cases/own-words.ts';
 import { createKeptRecord } from '../use-cases/kept-record.ts';
+import { createNewNotes } from '../use-cases/new-notes.ts';
 import { createNoteTexts } from '../use-cases/note-texts.ts';
+import { setAside } from '../use-cases/put-aside.ts';
 import { createOldCopies } from '../use-cases/old-copies.ts';
 import { createWordGuard } from '../use-cases/word-guard.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
@@ -415,8 +420,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
   const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, withArchive: true, logger, now: () => performance.now() });
   const words = createWordGuard({ texts, copyOf: createOldCopies({ files: disk, clock, kbRoot: config.kbRoot, repairs }), unnamed, kbRoot: config.kbRoot });
+  const newNotes = createNewNotes({
+    disk,
+    records: withKbRoot(disk, config.kbRoot),
+    append: appendSafely,
+    remove: removeList,
+    setAside: async (paths) => setAside({ files: ledger.files, clock, kbRoot: config.kbRoot }, paths),
+    canHoldWords: words.canHoldWords,
+    isOwn: texts.wrote,
+    today: () => dayOfRun(clock.nowIso()),
+    logger,
+    kbRoot: config.kbRoot,
+  });
   const kept = withKbRoot(
-    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
+    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(newNotes.under(disk), { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
     config.kbRoot
   );
   const moves = createKeptMoves({ files: disk, remove: removable, kbRoot: config.kbRoot });
@@ -432,7 +449,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   };
   const removeFile: RemoveFile = async (path) => removeWith(removable, path);
   const states = createPacedStates(
-    kept,
+    newNotes.over(kept),
     given(overrides.saveClock, () => () => performance.now())
   );
   const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
@@ -741,6 +758,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     },
     stopped: progress.done,
   });
+  // A run can read some channels of a team only.
+  const wasChannelRead = ({ channels }: SyncTeamInput, path: string): boolean => channels.some(({ name }) => safeSegment(name) === path.split('/')[2]);
   const reach = sinceAt(files, logger, config.kbRoot, config.timezone);
   const run = createRunSync({
     reader,
@@ -752,59 +771,75 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     savedDrives,
     syncMailbox: seconds.timed(
       'mailbox',
-      watched(
-        'mailbox',
-        afterPasses('mailbox', () => mailStatePath(config.kbRoot), syncMailbox)
+      newNotes.after(
+        watched(
+          'mailbox',
+          afterPasses('mailbox', () => mailStatePath(config.kbRoot), syncMailbox)
+        )
       )
     ),
     syncGroup: seconds.timed(
       'group',
-      watched(
-        'group',
-        place(
-          { sourceOf: ({ group: { id, name } }) => ({ kind: 'group', id, name }), into: (input, folder) => ({ ...input, group: { ...input.group, folder } }) },
-          afterPasses('group', (input: SyncGroupInput) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
+      newNotes.after(
+        watched(
+          'group',
+          place(
+            { sourceOf: ({ group: { id, name } }) => ({ kind: 'group', id, name }), into: (input, folder) => ({ ...input, group: { ...input.group, folder } }) },
+            afterPasses('group', (input: SyncGroupInput) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
+          )
         )
       )
     ),
     syncTodo: seconds.timed(
       'todo',
-      watched(
-        'todo',
-        place(
-          { sourceOf: ({ list: { id, name } }) => ({ kind: 'todo', id, name }), into: (input, folder) => ({ ...input, list: { ...input.list, folder } }), isGone: isListGone },
-          repaired(syncTodo)
+      newNotes.after(
+        watched(
+          'todo',
+          place(
+            { sourceOf: ({ list: { id, name } }) => ({ kind: 'todo', id, name }), into: (input, folder) => ({ ...input, list: { ...input.list, folder } }), isGone: isListGone },
+            repaired(syncTodo)
+          )
         )
       )
     ),
     syncTeam: seconds.timed(
       'team',
-      watched(
-        'team',
-        place({ sourceOf: ({ team: { id, name } }) => ({ kind: 'team', id, name }), into: (input, folder) => ({ ...input, team: { ...input.team, folder } }) }, repaired(syncTeam))
+      newNotes.after(
+        watched(
+          'team',
+          place(
+            { sourceOf: ({ team: { id, name } }) => ({ kind: 'team', id, name }), into: (input, folder) => ({ ...input, team: { ...input.team, folder } }) },
+            repaired(syncTeam)
+          )
+        ),
+        wasChannelRead
       )
     ),
-    syncPeople: seconds.timed('people', watched('people', repaired(syncPeople))),
-    syncCalendar: seconds.timed('calendar', watched('calendar', repaired(syncCalendar))),
+    syncPeople: seconds.timed('people', newNotes.after(watched('people', repaired(syncPeople)))),
+    syncCalendar: seconds.timed('calendar', newNotes.after(watched('calendar', repaired(syncCalendar)))),
     syncChats: seconds.timed(
       'chats',
-      watched(
-        'chats',
-        afterPasses('chats', () => `${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`, syncChats)
-      )
-    ),
-    syncNotebook: seconds.timed('notebook', watched('notebook', repaired(syncNotebook))),
-    syncLists: seconds.timed(
-      'lists',
-      watched(
-        'lists',
-        place(
-          { sourceOf: ({ site: { id, name } }) => ({ kind: 'lists', id, name }), into: (input, folder) => ({ ...input, site: { ...input.site, folder } }) },
-          repaired(syncLists)
+      newNotes.after(
+        watched(
+          'chats',
+          afterPasses('chats', () => `${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`, syncChats)
         )
       )
     ),
-    syncPlan: seconds.timed('plan', watched('plan', place(planPlace, repaired(syncPlan)))),
+    syncNotebook: seconds.timed('notebook', newNotes.after(watched('notebook', repaired(syncNotebook)))),
+    syncLists: seconds.timed(
+      'lists',
+      newNotes.after(
+        watched(
+          'lists',
+          place(
+            { sourceOf: ({ site: { id, name } }) => ({ kind: 'lists', id, name }), into: (input, folder) => ({ ...input, site: { ...input.site, folder } }) },
+            repaired(syncLists)
+          )
+        )
+      )
+    ),
+    syncPlan: seconds.timed('plan', newNotes.after(watched('plan', place(planPlace, repaired(syncPlan))))),
     plans: plan,
     savedPlan: createSavedPlan(files, places),
     notebooks: notebook,
