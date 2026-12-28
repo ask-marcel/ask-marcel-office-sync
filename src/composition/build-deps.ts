@@ -139,6 +139,7 @@ import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired, wordsLine } from '../use-cases/repairs.ts';
 import { createKeptMoves } from '../use-cases/kept-moves.ts';
 import { createOwnWords, removeOwn } from '../use-cases/own-words.ts';
+import { createKeptRecord } from '../use-cases/kept-record.ts';
 import { createNoteTexts } from '../use-cases/note-texts.ts';
 import { createOldCopies } from '../use-cases/old-copies.ts';
 import { createWordGuard } from '../use-cases/word-guard.ts';
@@ -908,7 +909,18 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     if (isRecorded) await unnamed.named();
     return withUnwrittenPages(outcome, refused);
   };
-  const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile, named: moves.named });
+  const keepRecord = createKeptRecord({ files, logger, kbRoot: config.kbRoot });
+  const pruneAlone = createRunPrune({
+    keepRecord,
+    prune,
+    prompt,
+    view: PRUNE_VIEW,
+    openChangeLog,
+    retry: ledger.retry,
+    clock,
+    changeFile: pickerView.changeFile,
+    named: moves.named,
+  });
   const runPrune: RunPrune = async (input) => {
     start();
     warnOfZone();

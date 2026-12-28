@@ -4,6 +4,7 @@ import { sumOfWords } from '../domain/prune-summary.ts';
 import type { Result } from '../domain/result.ts';
 import type { RetryAside } from './aside-ledger.ts';
 import type { OpenChangeLog } from './change-log.ts';
+import type { KeepRecord } from './kept-record.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { PruneView } from './ports/prune-view.ts';
@@ -46,6 +47,8 @@ export type RunPruneDeps = ShowPrune & {
   readonly retry: RetryAside;
   readonly clock: Clock;
   readonly changeFile: (path: string) => string;
+  // Writes down where each changed file went, for a program.
+  readonly keepRecord?: KeepRecord;
   // The person has seen where each changed file went.
   readonly named?: () => Promise<void>;
 };
@@ -57,11 +60,15 @@ export type RunPrune = (request: PruneRequest & { readonly keepRunsDays?: number
 export const createRunPrune =
   (deps: RunPruneDeps): RunPrune =>
   async (request) => {
-    const log = deps.openChangeLog({ startedAt: deps.clock.nowIso(), dryRun: request.dryRun });
+    const startedAt = deps.clock.nowIso();
+    const log = deps.openChangeLog({ startedAt, dryRun: request.dryRun });
     if (!request.dryRun) await deps.retry();
     const outcome = await pruneAfter(deps, request, log.record);
     const changes = await log.close(request.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
     if (changes !== undefined) deps.prompt.show(deps.changeFile(changes));
-    if (outcome.ok && !request.dryRun) await deps.named?.();
+    if (!outcome.ok || request.dryRun) return outcome;
+    // What the record does not hold stays on the list of the moves, so the next prune counts it again.
+    const isKept = (await deps.keepRecord?.(sumOfWords(outcome.value).keptIn, startedAt)) ?? true;
+    if (isKept) await deps.named?.();
     return outcome;
   };

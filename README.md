@@ -580,8 +580,9 @@ A `.note-texts.json` that is damaged, empty, of another version or not readable 
 prune deletes no note that this file does not name, also with `--delete-unknown`, and says so. This holds after ask-marcel-office-sync
 has written the file again (`"gap": true` in it), until a sync writes the note again. You can delete such a note by hand.
 
-The output counts these files and units apart, with their size, and `--dry-run` names each of them. After an update that prunes,
-`kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the folders. When another program
+The output counts these files and units apart, with their size, and `--dry-run` names each of them. After such a prune, by
+the command or by an update, `kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the
+folders. It stays there until another prune keeps something. `run` in it is the start of the run that kept them. When another program
 holds a changed file open, its unit stays whole, the run ends with exit code 3, and the next prune tries again.
 Before a prune moves a changed file, it writes both paths into `kb/.kept-moves.json`. When the prune is stopped, the next one names each file that
 was moved, and counts it in `kept_notes`. Then it deletes this list.
