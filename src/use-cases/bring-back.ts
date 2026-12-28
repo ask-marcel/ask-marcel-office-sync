@@ -6,6 +6,8 @@ export type BringBackDeps = {
   readonly disk: Pick<Files, 'exists'>;
   // Moves a file through all layers, so that each of them knows where it is.
   readonly move: Files['move'];
+  // Whether a run that was stopped wrote the text that this move put away. The record does not know such a text.
+  readonly isOfStop: (move: MovedAside) => Promise<boolean>;
   // The names in the records of these folders, or nothing when one of them does not read. `saved`: the ones that this run saved.
   readonly namesIn: (folders: ReadonlySet<string>, saved: ReadonlySet<string>) => Promise<ReadonlySet<string> | undefined>;
   readonly kbRoot: string;
@@ -18,9 +20,10 @@ const NOTHING: BroughtBack = { back: [], waits: [] };
 
 // Looks after a source at the files that a run moved under the archive. A file that the record still names, or that belongs to a note
 // that it names, is missing when it is not at its place: the run that moved it was stopped before it saved, and the item did not change
-// since then. The last move is looked at first, since only that one holds the file as it was. A file that somebody deleted has no line.
+// since then. When a path was moved more than once, a text that a stopped run wrote there comes last: it can be of another item. Of the others,
+// the last move is the first to be looked at. A file that somebody deleted has no line.
 export const createBringBack =
-  ({ disk, move, namesIn, kbRoot }: BringBackDeps) =>
+  ({ disk, move, isOfStop, namesIn, kbRoot }: BringBackDeps) =>
   async (moves: ReadonlyArray<MovedAside>, saved: ReadonlySet<string>): Promise<BroughtBack> => {
     if (moves.length === 0) return NOTHING;
     const names = await namesIn(new Set(moves.map(({ path }) => sourceFolderOf(path))), saved);
@@ -36,9 +39,17 @@ export const createBringBack =
       if (isTaken === undefined) return undefined;
       return isTaken ? false : isThere(aside);
     };
+    const inTurn = async (): Promise<ReadonlyArray<MovedAside>> => {
+      const [known, ofStop]: [MovedAside[], MovedAside[]] = [[], []];
+      for (const one of moves.toReversed()) {
+        const isAlone = moves.filter(({ path }) => path === one.path).length === 1;
+        (!isAlone && (await isOfStop(one)) ? ofStop : known).push(one);
+      }
+      return [...known, ...ofStop];
+    };
     const back: string[] = [];
     const waits: MovedAside[] = [];
-    for (const one of moves.toReversed()) {
+    for (const one of await inTurn()) {
       const owed = await isOwed(one);
       if (owed === false) continue;
       const moved = owed === true && (await move(`${kbRoot}/${one.aside}`, `${kbRoot}/${one.path}`)).ok;

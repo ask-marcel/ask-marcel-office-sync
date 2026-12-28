@@ -1,6 +1,7 @@
 import { NEW_NOTES_FILE, asCompared, isBesideOneOf, isWaitingStill, namesInRecord, newNoteLine, parseNewNotes, sourceFolderOf } from '../domain/new-notes.ts';
 import type { LeftNotes, NewNote } from '../domain/new-notes.ts';
 import { movedAsideLine, parseMovedAside } from '../domain/moved-aside.ts';
+import type { MovedAside } from '../domain/moved-aside.ts';
 import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
@@ -116,11 +117,17 @@ export const createLeftNotes = ({ disk, records, remove, move, setAside, isOwn, 
     if (!saved.ok) logger.warn('new-notes.unsaved', { cause: saved.error.kind });
   };
 
-  const bringBack = createBringBack({ disk, move, namesIn, kbRoot });
+  // Whether one of these lines tells of the text that is at this place under the archive now.
+  const isTextOf = async ({ path, aside }: MovedAside, lines: ReadonlyArray<NewNote>): Promise<boolean> => {
+    const held = await contentAt(aside);
+    return held.ok && lines.some((line) => line.path === path && line.code === contentCode(held.value));
+  };
 
   // The moves of this source are looked at also when it was not read completely: its record and the disk say all of it.
   const settleMoves = async (text: string, { source, folders }: Seen): Promise<BroughtBack> => {
     const moves = parseMovedAside(text).filter((line) => isWaitingStill(line, today()));
+    const lines = parseNewNotes(text);
+    const bringBack = createBringBack({ disk, move, namesIn, isOfStop: async (one) => isTextOf(one, lines), kbRoot });
     const { back, waits } = await bringBack(
       moves.filter((line) => line.source === source),
       folders

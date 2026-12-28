@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import type { CalendarEvent } from '../domain/calendar-event.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
 import { ASKED, archivedIn, emptyDisk, linesOf, notesIn, pruneOn, runOn, strayIn } from '../test-helpers/left-notes-world.ts';
@@ -90,6 +92,41 @@ describe('an old item whose note a stopped run had moved aside', () => {
           expect({ source, most, notes: notesIn(disk).filter((path) => !path.includes('/rooms')) }).toEqual({ source, most, notes: [] });
         });
     }
+  });
+});
+
+describe('a meeting whose place another one took when the run was killed two times', () => {
+  it('comes back with its own text', async () => {
+    const asked = ASKED['calendar'] ?? {};
+    const NOTE = 'kb/Calendar/2026-09-08/Alpha.md';
+    const MADE = '2026-09-08T09:00:00Z';
+    const meeting = (id: string): CalendarEvent => ({
+      ...{ id, subject: 'Alpha', kind: 'singleInstance', start: MADE, end: MADE, allDay: false, cancelled: false, organizer: undefined, attendees: [], location: '' },
+      ...{ joinUrl: '', webLink: '', recurrence: '', response: 'accepted', categories: [], hasAttachments: false, lastModified: MADE, body: `Text of ${id}.` },
+    });
+    const only = (id: string, gone: string): Turn['readers'] => ({
+      calendar: createCalendarReaderFake({
+        changes: [
+          { id: gone, removed: true },
+          { id, removed: false },
+        ],
+        deltaLink: 'cursor',
+        events: { [id]: meeting(id) },
+      }),
+    });
+    const first = emptyDisk();
+    await runOn(first, { ...BEFORE, readers: only('e1', 'e2') }, asked);
+    let backs = 0;
+    await killedAnywhere(first, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (once) => {
+      await killedAnywhere(once, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (disk) => {
+        const isAway = !disk.written.has(NOTE);
+        await runOn(disk, { day: '2026-09-12', readers: only('e1', 'e2') }, asked);
+        if (!isAway) return;
+        backs += 1;
+        expect(disk.written.get(NOTE)).toContain('Text of e1.');
+      });
+    });
+    expect(backs).toBeGreaterThan(1);
   });
 });
 
