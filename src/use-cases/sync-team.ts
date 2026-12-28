@@ -28,6 +28,7 @@ import {
 import type { ChannelState, PlannedPost, PostRecord, TeamState } from '../domain/team-state.ts';
 import { latestById, widens } from '../domain/sync-window.ts';
 import { reachingBack } from '../domain/prune-mark.ts';
+import { withComplete } from './complete-run.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { Clock } from './ports/clock.ts';
@@ -690,5 +691,7 @@ export const createSyncTeam =
     const notes = withGaveUp({ ...done.value.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
     await writeReport(deps, input, teamRoot(deps.kbRoot, input.team), input.team.name, done.value.summary, notes);
     const { refusedParts } = done.value;
-    return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes, ...(refusedParts === undefined ? {} : { refusedParts }) });
+    const ran: SourceRun = { id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes, ...(refusedParts === undefined ? {} : { refusedParts }) };
+    // A channel that was cut short is one that failed.
+    return ok(withComplete(ran, refusedParts === undefined && notes.failed.length === 0, after));
   };

@@ -62,6 +62,7 @@ import { widens } from '../domain/sync-window.ts';
 import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
+import { withComplete } from './complete-run.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState, SavesState } from './paced-states.ts';
 import type { Files } from './ports/files.ts';
@@ -497,7 +498,7 @@ const queueWork = async (
     extra: [...renamed, ...older, ...opened],
     removed,
   });
-  return queued.ok ? ok({ ...searched.value, state: queued.value, refused: [...folders.value.refused, ...searched.value.refused, ...swept.value.refused] }) : queued;
+  return queued.ok ? ok({ ...searched.value, state: queued.value, isSwept: true, refused: [...folders.value.refused, ...searched.value.refused, ...swept.value.refused] }) : queued;
 };
 
 // No folder answered. The folders that were not asked for are kept all the same, for the next run to begin with.
@@ -917,7 +918,7 @@ const remarkOf = ({ found, whole }: Pick<Searched, 'found' | 'whole'>, state: Ma
 const drainQueue = async (
   deps: SyncMailboxDeps,
   input: SyncMailboxInput,
-  { state, found, whole, refused: folders }: Searched,
+  { state, found, whole, refused: folders, isSwept }: Searched,
   statePath: string,
   refusedLinks: RefusedLinks
 ): Promise<Result<SourceRun, StepError>> => {
@@ -973,5 +974,6 @@ const drainQueue = async (
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) });
+  const ran: SourceRun = { id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) };
+  return ok(withComplete(ran, isSwept === true && refused.length === 0 && finished.pending.length === 0, finished.retry));
 };
