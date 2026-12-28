@@ -566,16 +566,22 @@ note of that path is there already, the next one goes to `_archive/kept-2/`.
 
 In a day folder of `_archive/`, a prune looks at each copy by itself. A copy goes when it is only a text of
 ask-marcel-office-sync, which `kb/.note-texts.json` says, or when the same text still stands in its note, in `_archive/kept/` or in a
-newer copy. Each other copy stays where it is. Older versions did not write that down, so for their copies only the second case counts.
+newer copy. A copy that you changed goes only when that other one stays for certain: it is in `_archive/kept/`, or known to be changed too. Each other copy stays where it is. Older versions did not write that down, so for their copies only the second case counts.
 
 To delete the old units with no code too, use `ask-marcel-office-sync prune --older-than 30 --delete-unknown`, for the copies in `_archive/` too.
 **What you wrote into them is then gone.** Look at the same command with `--dry-run` first. The option holds for this one run, and
 ask-marcel-office-sync never keeps it. A file that it knows you changed still goes to `_archive/kept/`, or stays in `_archive/`. A file that cannot be
-read stays, and so does each file whose `.note-texts.json` cannot be read at that moment.
+read stays.
+
+A `.note-texts.json` that is damaged, empty, of another version or not readable at that moment can have said that you changed a note. So a
+prune deletes no note that this file does not name, also with `--delete-unknown`, and says so. This holds after ask-marcel-office-sync
+has written the file again (`"gap": true` in it), until a sync writes the note again. You can delete such a note by hand.
 
 The output counts these files and units apart, with their size, and `--dry-run` names each of them. After an update that prunes,
 `kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the folders. When another program
 holds a changed file open, its unit stays whole, the run ends with exit code 3, and the next prune tries again.
+Before a prune moves a changed file, it writes both paths into `kb/.kept-moves.json`. When the prune is stopped, the next one names each file that
+was moved, and counts it in `kept_notes`. Then it deletes this list.
 
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
 `Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
@@ -754,6 +760,8 @@ kb/
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
+  .kept-moves.json                  changed files that a stopped prune moved and that no run has named yet
+                                    (see Prune old notes); only when there was one
   _archive/kept/...                 old notes and files that you changed: a prune moved them here and did not
                                     delete them (see Prune old notes)
   _archive/2026-10-13/...           the earlier copy of each file, under the day of the run that
