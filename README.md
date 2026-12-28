@@ -290,6 +290,8 @@ seconds: 12.0 people People
 A line gives the seconds, the kind of source and its name. A source that failed has no name on its
 line. A source that fails before its sync starts, for example a team whose channels ask-marcel-office-sync cannot
 list, gets no line. The time to list the sources before the first one is in no line.
+A run that read all Planner tasks for the day gives one more line after these, which starts with `cards:` (see What a
+Planner sync writes).
 
 While a run goes on, it prints a line for each start of a source, for each wait of more than ten seconds, for the
 first wait of a source that is too long to make, and for each source that had to stop. A source that works for long
@@ -813,7 +815,7 @@ kb/
     .sync-state.json                every list filed, and a fingerprint of what its table was made of
     Projects.md                     one table per list
   Planner/<Plan>/
-    .sync-state.json                every task filed, and the etags its page was made from
+    .sync-state.json                every task filed, and the etags its page was made from, and the day its details were read
     _board.md                       the whole plan as one table, linking each task
     <Bucket>/
       Book the venue.md             one task, under the lane it sits in
@@ -1976,7 +1978,7 @@ Three rooms, one with a projector.
 The id of a task stays the same when the task moves to a different bucket.
 
 Progress is Planner's three words, priority its four bands (`medium` left unsaid, being the
-default), dates are days, and assignees are named through one directory read per person per run. The
+default), dates are days, and assignees are named through one directory read per person per day. The
 `start` and `due` days are the days that Planner shows. The `completed` day is the day on which the task
 was completed in the zone of the knowledge base (see Time zone). The next update of a knowledge base that
 holds a wrong day corrects the note.
@@ -1997,11 +1999,20 @@ the picker. Both commands arrived in `ask-marcel-office-cli` 2.8.0
 ([docs/request-group-planner-plans.md](docs/request-group-planner-plans.md)). `--plan <id>` reaches
 one plan without the picker, the id being what the address bar shows.
 
-Tasks have no delta, so every run lists the buckets and the tasks again and reads every task's
-details, the description having an etag of its own that the card does not carry; a task is
-rewritten when either etag moved or its page belongs under another lane now, put aside when it
-left the plan, and the board is drawn again whenever any page was. A plan with hundreds of tasks
-costs hundreds of calls a run.
+Tasks have no delta, so every run lists the buckets and the tasks again. A task is rewritten when it or its details
+changed or its page belongs under another lane now, put aside when it left the plan, and the board is drawn again
+whenever any page was.
+
+The details of a task (its description, its checklist and its links) cost one call each. A run reads them when the card
+changed: its etag, whether it has a description, the number of its checklist items, of the open ones, or of its links.
+A change of a text in the details alone can leave the card as it is. So the first run of each day, in the zone of
+the knowledge base, reads the details of every task once: such a change can come up to one day late. A run that is
+stopped, or that Microsoft refuses a task, leaves what it did not read to the next run. The run then says how many tasks it read
+for the day, and for how many of them the text had changed and the card did not show it, all plans together:
+
+```text
+cards: 1000 read again for the day, 3 with a change that the card did not show
+```
 
 An update reads the title of each plan by its id. When you rename a plan, ask-marcel-office-sync writes its pages
 and its board in the folder of the new title. Then it moves the pages from the folder of the title
