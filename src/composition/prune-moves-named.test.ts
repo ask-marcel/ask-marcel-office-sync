@@ -1,5 +1,6 @@
 // Each note that a prune moved out of the way is named by that run or by the next one, wherever the first one was stopped.
 import { describe, expect, it } from 'bun:test';
+import { digestOf } from '../domain/aside-ledger.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
@@ -71,6 +72,34 @@ describe('a changed note that a prune moved', () => {
   });
 });
 
+describe('the moves of several files', () => {
+  it('are all named when files that an older prune owes are moved in the same moment', async () => {
+    const files = withFolders(createFilesFake());
+    const paths = ['a', 'b', 'c'].map((name) => `kb/Mailbox/threads/t1/${name}.md`);
+    for (const path of paths) files.written.set(path, `mine ${path}`);
+    const owed = paths.map((path) => [path, { cause: 'write-failed: EBUSY', since: '2026-12-01T09:00:00Z', digest: digestOf(`mine ${path}`), action: 'delete' }]);
+    files.written.set('kb/.sync-aside.json', JSON.stringify(Object.fromEntries(owed)));
+    const { shown } = await prune(files, { slow: true });
+
+    expect(inKept(files)).toBe(3);
+    for (const path of paths) expect(shown).toContain(path.replace('kb/', '_archive/kept/'));
+    expect((await prune(files)).shown).not.toContain('changed by hand');
+  });
+
+  it('are counted one time after two kills', async () => {
+    const { files: start, notes } = await withWords();
+    const wrong: string[] = [];
+    for (let first = 1; first <= 8; first += 1)
+      for (let second = 1; second <= 8; second += 1) {
+        const files = withFolders(copyOf(start));
+        const said = [await prune(files, { stop: { most: first, steps: 0 } }), await prune(files, { stop: { most: second, steps: 0 } }), await prune(files)];
+        const counts = said.map(({ shown }) => namedIn(shown.split('\n').findLast((line) => line.startsWith('prune: ')) ?? ''));
+        if (counts[2] !== notes.length) wrong.push(`${first}, ${second}: ${counts.join(' ')}`);
+      }
+    expect(wrong).toStrictEqual([]);
+  });
+});
+
 describe('--delete-unknown over a damaged record', () => {
   it('deletes no note of that source, and says why', async () => {
     for (const damaged of ['{"version":1,"texts":{"thr', '', '{"version":2,"texts":{}}']) {
@@ -92,5 +121,14 @@ describe('--delete-unknown over a damaged record', () => {
     await prune(files, { deleteUnknown: true });
 
     expect(files.written.get('kb/_archive/2026-09-01/a.md')).toBe('mine');
+  });
+
+  it('keeps one of two equal texts when the older one is under a damaged record and nobody knows the other', async () => {
+    const [copy, picked] = ['kb/_archive/2026-09-01/Picked/Files/a.md', 'kb/Picked/Files/a.md'];
+    for (const runs of [[true], [false, true], [true, true]]) {
+      const files = withFolders(createFilesFake({ texts: { [copy]: 'mine', [picked]: 'mine', 'kb/.note-texts.json': '{"version":1,"tex' } }));
+      for (const deleteUnknown of runs) await prune(files, { deleteUnknown });
+      expect([runs, files.written.get(copy)]).toEqual([runs, 'mine']);
+    }
   });
 });

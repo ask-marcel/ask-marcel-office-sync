@@ -319,3 +319,49 @@ describe('the look over many old copies', () => {
     expect(await words.judge(older)).toBe('unknown');
   });
 });
+
+describe('the look at the other places', () => {
+  const [older, newer] = ['kb/_archive/2026-09-10/a.md', 'kb/_archive/2026-09-12/a.md'];
+
+  it('counts on no place that is gone or has another text by now', async () => {
+    for (const now of [undefined, 'another']) {
+      const { files, words } = await over({ [older]: 'same', [newer]: 'same' });
+      await words.judge(older);
+      if (now === undefined) files.written.delete(newer);
+      else files.written.set(newer, now);
+      expect(await words.judge(older)).toBe('unknown');
+    }
+  });
+
+  it('forgets that a copy could go when it cannot any more', async () => {
+    const { files, words, removed, remove } = await over({ [older]: 'same', [newer]: 'same' });
+    expect(await words.judge(older)).toBe('own');
+    files.written.set(newer, 'another');
+    expect(await words.judge(older)).toBe('unknown');
+    await removeOwn(words, remove, older);
+    expect(removed).toStrictEqual([]);
+  });
+
+  it('sees a note that this run put out of the way', async () => {
+    const { texts, words } = await over({ [NOTE]: 'mine', 'kb/_archive/2026-09-10/Mailbox/threads/t1/a.md': 'mine' });
+    await texts.wrote('kb/_archive/2026-09-10/Mailbox/threads/t1/a.md', 'one');
+    expect(await words.judge('kb/_archive/2026-09-10/Mailbox/threads/t1/a.md')).toBe('changed');
+    await words.keepAside([NOTE]);
+    expect(await words.judge('kb/_archive/2026-09-10/Mailbox/threads/t1/a.md')).toBe('own');
+  });
+});
+
+describe('a move that cannot be written down', () => {
+  it('is not made, and the next one is not held up by it', async () => {
+    let isFull = true;
+    const { files, words } = await over({ [NOTE]: 'mine' }, (disk) => ({
+      ...disk,
+      writeText: async (path, text) => (isFull && path === 'kb/.kept-moves.json' ? err({ kind: 'write-failed', path, message: 'full' }) : disk.writeText(path, text)),
+    }));
+    expect((await words.keepAside([NOTE])).ok).toBe(false);
+    expect(files.written.get(NOTE)).toBe('mine');
+    isFull = false;
+    expect((await words.keepAside([NOTE])).ok).toBe(true);
+    expect(files.written.has(NOTE)).toBe(false);
+  });
+});

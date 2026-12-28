@@ -95,7 +95,8 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
     await contentAt(path);
     return codes.get(path) === code;
   };
-  // A copy that is known to be changed can count only on one that is sure to stay: a kept one, or one that is known to be changed too.
+  // A copy that somebody changed, or can have changed, counts only on one that is sure to stay: a kept one, or one that is known to be
+  // changed too.
   const isSureToStay = async (path: string): Promise<boolean> => {
     if (isInKept(path.slice(kbRoot.length + 1))) return true;
     const held = await contentAt(path);
@@ -103,13 +104,13 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
   };
   // Whether the text of this old copy also stands in its note, or in a newer copy. The newest one of equal copies never counts
   // on another copy, so one of them stays.
-  const standsElsewhere = async (path: string, code: string, isChanged: boolean): Promise<boolean> => {
+  const standsElsewhere = async (path: string, code: string, isPrecious: boolean): Promise<boolean> => {
     const place = archivePlaceOf(path.slice(kbRoot.length + 1));
     if (place === undefined) return false;
     const same = (await foldersOf(place.path)).get(code) ?? [];
     for (const folder of newerPlaces(place.folder, same)) {
       const at = `${kbRoot}/${folder}${place.path}`;
-      if ((await holdsNow(at, code)) && (!isChanged || (await isSureToStay(at)))) return true;
+      if ((await holdsNow(at, code)) && (!isPrecious || (await isSureToStay(at)))) return true;
     }
     return false;
   };
@@ -133,14 +134,44 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
     found.delete(path);
     const held = await contentAt(path);
     if (!held.ok) return held.error.kind === 'not-found' ? 'gone' : 'unknown';
-    const whose = await texts.whose(path, held.value);
-    if (whose === 'own') return whose;
+    const said = await texts.whose(path, held.value);
+    if (said === 'own') return said;
+    const whose = said === 'unknown' && !(await texts.isRead(path)) ? 'unread' : said;
     const code = contentCode(held.value);
-    if (await standsElsewhere(path, code, whose === 'changed')) {
+    if (await standsElsewhere(path, code, whose !== 'unknown')) {
       found.set(path, code);
       return 'own';
     }
-    return whose === 'unknown' && !(await texts.isRead(path)) ? 'unread' : whose;
+    return whose;
+  };
+  const moveAside = async (paths: ReadonlyArray<string>): Promise<Result<ReadonlyArray<string>, FilesError>> => {
+    const inKb = paths.map((path) => path.slice(kbRoot.length + 1));
+    const name = `${ARCHIVE_FOLDER}/${await roomFor(inKb)}`;
+    const planned = inKb.length === 0 ? ok(undefined) : await moves.plan(inKb.map((path) => ({ from: path, to: `${name}/${path}` })));
+    if (!planned.ok) return planned;
+    const folder = `${kbRoot}/${name}`;
+    const moved: { readonly from: string; readonly to: string }[] = [];
+    for (const path of inKb) {
+      const [from, to] = [`${kbRoot}/${path}`, `${folder}/${path}`];
+      const done = await files.move(from, to);
+      if (!done.ok) {
+        for (const { from: place, to: aside } of moved) await files.move(aside, place);
+        return err(done.error);
+      }
+      moved.push({ from, to });
+    }
+    for (const { from } of moved) await texts.removed(from);
+    folders = undefined;
+    byCode.clear();
+    if (moved.length > 0) await explain();
+    return ok(moved.map(({ to }) => to));
+  };
+  // One after the other: files that a prune deletes in the same moment would else take the same place, and write over the list of the moves.
+  let last: Promise<unknown> = Promise.resolve();
+  const keepAside: OwnWords['keepAside'] = async (paths) => {
+    const mine = last.then(async () => moveAside(paths));
+    last = mine.catch(() => undefined);
+    return mine;
   };
   return {
     kbRoot,
@@ -166,28 +197,7 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
     wouldGo: (paths) => {
       for (const path of paths) going.add(path);
     },
-    keepAside: async (paths) => {
-      const inKb = paths.map((path) => path.slice(kbRoot.length + 1));
-      const name = `${ARCHIVE_FOLDER}/${await roomFor(inKb)}`;
-      const planned = inKb.length === 0 ? ok(undefined) : await moves.plan(inKb.map((path) => ({ from: path, to: `${name}/${path}` })));
-      if (!planned.ok) return planned;
-      const folder = `${kbRoot}/${name}`;
-      const moved: { readonly from: string; readonly to: string }[] = [];
-      for (const path of inKb) {
-        const [from, to] = [`${kbRoot}/${path}`, `${folder}/${path}`];
-        const done = await files.move(from, to);
-        if (!done.ok) {
-          for (const { from: place, to: aside } of moved) await files.move(aside, place);
-          return err(done.error);
-        }
-        moved.push({ from, to });
-      }
-      for (const { from } of moved) await texts.removed(from);
-      folders = undefined;
-      byCode.clear();
-      if (moved.length > 0) await explain();
-      return ok(moved.map(({ to }) => to));
-    },
+    keepAside,
   };
 };
 

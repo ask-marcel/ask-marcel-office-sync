@@ -11,14 +11,16 @@ export type KeptMove = { readonly from: string; readonly to: string };
 
 export const serializeKeptMoves = (moves: ReadonlyArray<KeptMove>): string => `${JSON.stringify({ version: VERSION, moves }, undefined, 2)}\n`;
 
+const fieldsOf = (value: unknown): Partial<Record<string, unknown>> => (typeof value === 'object' ? { ...value } : {});
+
 const isMove = (value: unknown): value is KeptMove => {
-  const move: Partial<Record<string, unknown>> = typeof value === 'object' && value !== null ? { ...value } : {};
+  const move = fieldsOf(value);
   return typeof move['from'] === 'string' && typeof move['to'] === 'string';
 };
 
 // Nothing from a damaged list: each file is safe where it is, and only its name is not said.
 export const parseKeptMoves = (raw: string): ReadonlyArray<KeptMove> => {
   const parsed = parseJson(raw);
-  const list: Partial<Record<string, unknown>> = parsed.ok && typeof parsed.value === 'object' && parsed.value !== null ? { ...parsed.value } : {};
-  return Array.isArray(list['moves']) ? list['moves'].filter(isMove) : [];
+  const list = parsed.ok ? fieldsOf(parsed.value)['moves'] : [];
+  return Array.isArray(list) ? list.filter(isMove) : [];
 };

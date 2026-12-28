@@ -23,25 +23,30 @@ const step = async <T>(stop: Stop, work: () => Promise<T>): Promise<T> => {
 
 export type Pruned = { readonly exit: number | 'killed'; readonly shown: string; readonly rows: string };
 
-// `held`: a file that another program holds open. `refuse`: one that the disk does not write.
+// `held`: a file that another program holds open. `refuse`: one that the disk does not write. `slow`: a disk that takes a
+// moment for each write.
 export type PruneOptions = {
   readonly dryRun?: boolean;
   readonly stop?: Stop;
   readonly held?: string;
   readonly refuse?: string;
+  readonly slow?: boolean;
   readonly skip?: ReadonlyArray<PruneKind>;
   readonly keepList?: ReadonlyArray<string>;
   readonly deleteUnknown?: boolean;
 };
 
 export const prune = async (files: FilesFake, options: PruneOptions = {}): Promise<Pruned> => {
-  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [], refuse, deleteUnknown = false } = options;
+  const { dryRun = false, stop = { most: Infinity, steps: 0 }, held, skip = [], keepList = [], refuse, slow = false, deleteUnknown = false } = options;
   const rows: string[] = [];
   const prompt = createPromptFake([]);
   const disk: Files = {
     ...files,
     writeText: async (path, text) =>
-      step(stop, async () => (path === refuse ? { ok: false, error: { kind: 'write-failed', path, message: 'the disk is full' } } : files.writeText(path, text))),
+      step(stop, async () => {
+        if (slow) await Bun.sleep(1);
+        return path === refuse ? { ok: false, error: { kind: 'write-failed', path, message: 'the disk is full' } } : files.writeText(path, text);
+      }),
     writeBytes: async (path, bytes) => step(stop, async () => files.writeBytes(path, bytes)),
     move: async (from, to) =>
       step(stop, async () => (from === held ? { ok: false, error: { kind: 'write-failed', path: from, message: 'open in another program' } } : files.move(from, to))),
