@@ -12,7 +12,19 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
-None.
+- A prune can leave old notes in their place, or move them, so the limit of days is no hard limit any more (see `New`). Its
+  output can have more counts at the end of a line, and `--dry-run` names each file that stays.
+- The row of a pruned note can have an `archive_path`, and one of the archive can name one copy of a day folder.
+- `kb/.last-update.json` has the field `kept_notes` when the prune of the last run moved files that somebody had changed.
+- `kb/.note-texts.json` names the copies in `_archive/` too.
+
+### New
+
+- **A prune keeps what you wrote.** An old note, table, Word file or picture that you changed is not deleted any more. It goes to
+  `_archive/kept/` as it is, and no prune looks there. An old note stays in its place when no record says whether you wrote in it:
+  that is so for most notes of a copy that began with version 0.3.0.
+- **A prune looks at each old copy in `_archive/` by itself.** One that can hold your words stays, unless the same text still
+  stands at another place. No record tells of the copies that were made before this version, so for them only the second case counts.
 
 ## 0.5.0 (2026-12-27)
 

@@ -1,6 +1,7 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import { lacksProblems, parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
 import type { LastUpdate } from '../domain/last-update.ts';
+import { refusedOf, sumOfWords } from '../domain/prune-summary.ts';
 import { changedNotesOf } from '../domain/mended-notes.ts';
 import { isPartial } from '../domain/update-scope.ts';
 import type { Clock } from './ports/clock.ts';
@@ -67,7 +68,8 @@ const heldRecord = async (deps: UpdateWhenStaleDeps): Promise<LastUpdate> => {
 };
 
 // A run that got to the end: `unwritten` says that its problem file is not whole.
-type Ended = { readonly at: string; readonly ran: ReadonlyArray<SourceRun>; readonly unwritten: boolean };
+// `kept`: where the prune after it moved what somebody had changed.
+type Ended = { readonly at: string; readonly ran: ReadonlyArray<SourceRun>; readonly unwritten: boolean; readonly kept: ReadonlyArray<string> };
 
 // Whole minutes since the last update started, or no end of them when there is no record or its time
 // is ahead of the clock: a clock set back must not turn every update after it off.
@@ -92,14 +94,15 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 // named run, a sync from the picker or an update of some kinds is the last run only, and keeps the
 // time of the last full update.
 // The mark of a problem file that is not whole belongs to the last full update, as its time does.
-const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten }: Ended): Promise<string> => {
+const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten, kept }: Ended): Promise<string> => {
   const changed = changedNotesOf(
     deps.kbRoot,
     ran.flatMap(({ changedNotes = [] }) => changedNotes)
   );
-  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, changed);
+  const notes = { changed, kept: changedNotesOf(deps.kbRoot, kept) };
+  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, notes);
   const held = await heldRecord(deps);
-  return serializeLastUpdate(held.at, at, held.unwritten, changed);
+  return serializeLastUpdate(held.at, at, held.unwritten, notes);
 };
 
 // Kept for every run that finished, failed items included: a source that fails on every run would
@@ -139,10 +142,11 @@ export const createUpdateWhenStale =
     }
     const log = deps.openChangeLog({ startedAt: now, dryRun: input.dryRun });
     const { synced, left } = await syncedWith(deps, input, now, log.record);
-    const outcome = synced.ok ? withPrune(synced.value, await pruned(deps, input, log.record)) : synced;
+    const cleaned = synced.ok ? await pruned(deps, input, log.record) : undefined;
+    const outcome = synced.ok ? withPrune(synced.value, cleaned) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
     const problems = await deps.writeProblems(left);
-    if (synced.ok) await keep(deps, input, { at: now, ran: synced.value, unwritten: problems === undefined && owesProblemFile(left) });
+    if (synced.ok) await keep(deps, input, { at: now, ran: synced.value, kept: keptBy(cleaned), unwritten: problems === undefined && owesProblemFile(left) });
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     if (problems !== undefined) deps.prompt.show(deps.view.problemFile(problems));
     return withProblems(outcome, left, problems);
@@ -155,11 +159,13 @@ const pruned = async (deps: UpdateWhenStaleDeps, input: UpdateInput, record: Rec
     ? undefined
     : pruneAfter({ prompt: deps.prompt, view: deps.pruneView, prune: deps.prune }, input.prune, record);
 
+const keptBy = (outcome: PruneOutcome | undefined): ReadonlyArray<string> => (outcome?.ok === true ? sumOfWords(outcome.value).keptIn : []);
+
 // A prune that stopped stops the run; files it could not delete count as failed, for the exit code.
 const withPrune = (ran: ReadonlyArray<SourceRun>, outcome: PruneOutcome | undefined): Result<ReadonlyArray<SourceRun>, RunFailure> => {
   if (outcome === undefined) return { ok: true, value: ran };
   if (!outcome.ok) return { ok: false, error: { ...outcome.error, ran } };
-  const stuck = outcome.value.reduce((total, source) => total + source.stuck, 0);
+  const stuck = outcome.value.reduce((total, source) => total + refusedOf(source), 0);
   const synced = { ok: true, value: ran } as const;
   return stuck === 0 ? synced : withFailure(synced, failedLine('prune', stuck));
 };

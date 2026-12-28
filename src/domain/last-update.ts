@@ -10,13 +10,18 @@ import { parseJson } from './utilities/parse-json.ts';
 // that reads the file: an item it does not find there is no proof that all came.
 // `changed_notes` is of the last run, as `last_run` is: the notes that it copied because somebody may have
 // written in them, also those that a repair wrote again. Absent when there was none.
+// `kept_notes` is of the last run too: the old notes and files that its prune moved to `_archive/kept/` and did not delete.
 // JSON.stringify leaves out a field whose value is undefined.
 const UNWRITTEN = 'unwritten';
 
 export type LastUpdate = { readonly at?: string; readonly unwritten?: boolean };
 
-export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false, changed?: ChangedNotes): string =>
-  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined, changed_notes: changed }, undefined, 2)}\n`;
+export type RunNotes = { readonly changed: ChangedNotes | undefined; readonly kept: ChangedNotes | undefined };
+
+const NO_NOTES: RunNotes = { changed: undefined, kept: undefined };
+
+export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false, notes: RunNotes = NO_NOTES): string =>
+  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined, changed_notes: notes.changed, kept_notes: notes.kept }, undefined, 2)}\n`;
 
 const fieldOf = (text: string, key: 'at' | 'problems'): unknown => {
   const raw = parseJson(text);

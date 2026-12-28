@@ -459,8 +459,8 @@ the day. A return to the earlier day reads the library whole, and these files th
 
 A knowledge base that gets a sync each hour grows with no limit. A prune deletes the notes that
 stopped being live more than a number of days before the day of the run. Microsoft 365 keeps the
-source, so a deleted note can come back. What you wrote into a note yourself does not come back: a prune
-deletes it with the note, and makes no copy in `_archive/`. A prune makes no call to Microsoft 365.
+source, so a deleted note can come back. What you wrote into a note yourself does not come back, so a prune
+does not delete it (see What you wrote yourself, below). A prune makes no call to Microsoft 365.
 
 ```bash
 ask-marcel-office-sync prune --older-than 30 --dry-run
@@ -501,7 +501,7 @@ each sync would get back what the prune deletes. An example is `--since-days 14`
 `--prune-older-than 7`. A day that you give with `--since` before the limit of a kept prune number
 also stops the run. A kept first day is not refused.
 
-**The rule.** A prune deletes a full unit or nothing of it. A unit is one note with its own files: a
+**The rule.** A prune deletes a full unit or nothing of it. Only the files that you changed are kept apart (see What you wrote yourself, below). A unit is one note with its own files: a
 mail thread with its `_attachments/` and `_linked/` files, a thread of a group inbox, a post of a
 channel, a day of a chat, a OneNote page, an event, a task, a file of a library (a SharePoint site, a
 OneDrive or a Loop workspace) with its converted copies, a day folder of `_archive/`, or an item of
@@ -549,6 +549,27 @@ A file of a library stays while a unit that stays links to it. The dry run gives
 `linked from <note>`. A unit that the same prune deletes does not keep a file, in a dry run too. The
 units of a kind that `--prune-skip` leaves out all stay, so each of their links keeps its file.
 
+**What you wrote yourself.** Before a prune deletes an old unit, it looks at each file of it. The short code of the last text in
+`.note-texts.json` says whether the file is still as ask-marcel-office-sync wrote it (see What lands in `kb/`).
+
+| The file | What the prune does |
+|---|---|
+| Is as ask-marcel-office-sync wrote it | It deletes the file. |
+| Was changed, for example with your words | It moves the file, as it is, to `_archive/kept/`, at the path that it had. The other files of the unit are deleted, so a link in your note to one of them leads nowhere. The row of the unit gives the place of the note in `archive_path`. |
+| Has no code, or cannot be read | The full unit stays in its place, since nobody knows whether you wrote in it. A sync that writes the note again gives it a code. |
+
+The first line holds for a note of version 0.4.0 or later. A copy that began with version 0.3.0 has no codes until a sync writes the
+notes again, so most of its old notes stay. No prune looks at `_archive/kept/`: move or delete there what you do not need. When a
+note of that path is there already, the next one goes to `_archive/kept-2/`.
+
+In a day folder of `_archive/`, a prune looks at each copy by itself. A copy goes when it is only a text of
+ask-marcel-office-sync, which `kb/.note-texts.json` says, or when the same text still stands in its note, in `_archive/kept/` or in a
+newer copy. Each other copy stays where it is. Older versions did not write that down, so for their copies only the second case counts.
+
+The output counts these files and units apart, with their size, and `--dry-run` names each of them. After an update that prunes,
+`kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the folders. When another program
+holds a changed file open, its unit stays whole, the run ends with exit code 3, and the next prune tries again.
+
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
 `Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
 ask-marcel-office-sync writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
@@ -556,7 +577,8 @@ units that stay. The people of a pruned meeting leave `Calendar/_meta/people.jso
 chat in `Chats/_meta/people.jsonl`. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
-shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
+shows it. A picture that you changed, or that has no code, goes to `_archive/kept/` then. The pictures of `Picked/Mailbox/_inline/` stay.
+A pruned unit does not go to `_archive/`, except the files that you changed.
 The next calendar sync writes the note of a series again when one of its exceptions was pruned.
 
 **The rows.** Each pruned unit gives one row with `"kind": "pruned"` in the change file. `ask-marcel-office-sync
@@ -582,7 +604,7 @@ prune after that run counts again, also while Microsoft 365 still refuses one of
 The prune also notes the first day that `kb/.sync-settings.json` keeps then. So a prune made after you gave a day
 counts, also when no run could read the source back to that day yet.
 
-**A prune that stops.** The prune writes the rows first, then the state, then it deletes the files.
+**A prune that stops.** The prune first moves the files that you changed, then it writes the rows, then the state, then it deletes the files.
 The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
 the state was saved, the next prune deletes these files first. A file that ask-marcel-office-sync cannot delete goes
 into `kb/.sync-aside.json`, the run ends with exit code 3, and the next run tries to delete it again.
@@ -724,6 +746,8 @@ kb/
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
+  _archive/kept/...                 old notes and files that you changed: a prune moved them here and did not
+                                    delete them (see Prune old notes)
   _archive/2026-10-13/...           the earlier copy of each file, under the day of the run that
                                     moved it: deleted at the source, renamed, moved, or replaced by
                                     an edit (a second copy of one path that day goes under 2026-10-13-2/)
@@ -1077,7 +1101,7 @@ The new note does not have your words: take them from the copy, or keep your rem
 and the screen say how many notes were copied, and where.
 
 To see that you wrote in a note, ask-marcel-office-sync keeps a short code of the last text of each note in
-`.note-texts.json`, in the folder of each source, in `Picked/`, and in `kb/` for the overall report. When this file
+`.note-texts.json`, in the folder of each source, in `Picked/`, and in `kb/` for the overall report and the copies in `_archive/`. When this file
 does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
 update from version 0.3.0 make more copies than later ones. A note can also get a second copy when one run writes it two
 times, for example a file of a mail that you fetch again with `get`: ask-marcel-office-sync makes a copy when in doubt.
@@ -1094,7 +1118,7 @@ These copies need room on the disk. After an update from version 0.3.0, no code 
 then only when other bytes come for it. Microsoft can make the PDF of a presentation with other bytes each time, so such a
 PDF can get one copy, also when nobody changed it.
 
-Four things are not covered:
+Three things are not covered:
 
 - The tables that ask-marcel-office-sync makes itself, such as `_agenda.jsonl`, get no copy.
 - The `_sync-report.md` of a source only grows, so it gets no copy.
@@ -1102,7 +1126,6 @@ Four things are not covered:
   This took a few thousandths of a second for one note in our test, and up to three hundredths when a copy was made.
   A slow disk needs longer. On Windows, a note that another program holds open can make it almost one second more.
   Version 0.3.0 has the same moment, only without the time for the copy.
-- A prune deletes a note with your words in it (see Prune old notes).
 
 Do not change the values in the head of a note: ask-marcel-office-sync uses some of them to know what a note is of.
 A word that you write behind `team_id:` in a post of a Teams channel does no harm in most cases: the team that has the channel in
