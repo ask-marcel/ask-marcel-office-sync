@@ -261,12 +261,21 @@ const appendAndFlush = async (path: string, text: string): Promise<void> => {
 export const appendSafelyAt: AppendText = createAppendText({ ...APPEND_ON_DISK, append: appendAndFlush });
 
 // The platform is the one a failed write is explained for; a test names it, a run takes this one's.
-export const createBunFiles = (platform: string = process.platform, io: Renaming = ON_DISK): Files => ({
+export const createBunFiles = (platform: string = process.platform, io: Renaming = ON_DISK): Files & Required<Pick<Files, 'writeAfter'>> => ({
   readText: readTextAt,
   readBytes: readBytesAt,
   listDirectoryNames: listDirectoryNamesAt,
   writeText: async (path, content) => write(io, path, content, platform),
   writeBytes: async (path, bytes) => write(io, path, bytes, platform),
+  writeAfter: async (path, content, ready) => {
+    // A write that fails before its rename asks for `ready` no more.
+    ready.catch(() => undefined);
+    const renameThen: Renaming['rename'] = async (from, to) => {
+      await ready;
+      await io.rename(from, to);
+    };
+    return write({ ...io, rename: renameThen }, path, content, platform);
+  },
   move: async (from, to) => moveTo(io, from, to, platform),
   exists: existsAt,
 });
