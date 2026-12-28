@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { keptFolders } from '../domain/kept-aside.ts';
 import { err, ok } from '../domain/result.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -125,6 +126,16 @@ describe('the files that a prune keeps', () => {
     expect(kept).toEqual(ok(['kb/_archive/kept-2/Mailbox/threads/t1/a.md', 'kb/_archive/kept-2/Mailbox/threads/t1/b.md']));
     expect([files.written.has(NOTE), files.written.has(B)]).toEqual([false, false]);
     expect(files.written.get('kb/_archive/kept-2/Mailbox/threads/t1/b.md')).toBe('mine too');
+  });
+
+  it('stay in their place when no folder has room for them, and nothing that is kept is written over', async () => {
+    const full = Object.fromEntries(keptFolders().map((name) => [`kb/_archive/${name}/Mailbox/threads/t1/b.md`, `kept in ${name}`]));
+    const { files, words, moves } = await over({ [NOTE]: 'mine', [B]: 'mine too', ...full });
+    const before = Object.fromEntries(files.written);
+    const kept = await words.keepAside([NOTE, B]);
+
+    expect(kept).toEqual(err({ kind: 'write-failed', path: 'kb/_archive/kept', message: 'no free place was found in the kept folders, so the file stays where it is' }));
+    expect([Object.fromEntries(files.written), await moves.made()]).toEqual([before, []]);
   });
 
   it('all come back when the disk does not let one of them go', async () => {

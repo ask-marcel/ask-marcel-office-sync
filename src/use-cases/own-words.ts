@@ -43,6 +43,8 @@ export type OwnWordsDeps = {
   readonly kbRoot: string;
 };
 
+const NO_ROOM = 'no free place was found in the kept folders, so the file stays where it is';
+
 export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDeps): OwnWords => {
   const going = new Set<string>();
   const found = new Map<string, string>();
@@ -118,11 +120,11 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
     const held = await Promise.all(paths.map(async (path) => files.exists(`${folder}/${path}`)));
     return held.every((answer) => answer.ok && !answer.value);
   };
-  // The first folder that holds none of these paths: an earlier version of the same note can be there with other words.
-  const roomFor = async (paths: ReadonlyArray<string>): Promise<string> => {
-    const names = keptFolders();
-    for (const name of names) if (await isFree(`${kbRoot}/_archive/${name}`, paths)) return name;
-    return names.at(-1) ?? KEPT_FOLDER;
+  // The first folder that holds none of these paths: an earlier version of the same note can be there with other words. None when
+  // each of them has one, or when the disk does not say it: a move would write over those words.
+  const roomFor = async (paths: ReadonlyArray<string>): Promise<Result<string, FilesError>> => {
+    for (const name of keptFolders()) if (await isFree(`${kbRoot}/_archive/${name}`, paths)) return ok(name);
+    return err({ kind: 'write-failed', path: `${kbRoot}/_archive/${KEPT_FOLDER}`, message: NO_ROOM });
   };
   // Says what the folder is. It is not written again, so a person can change it or delete it.
   const explain = async (): Promise<void> => {
@@ -146,7 +148,9 @@ export const createOwnWords = ({ files, tree, texts, moves, kbRoot }: OwnWordsDe
   };
   const moveAside = async (paths: ReadonlyArray<string>): Promise<Result<ReadonlyArray<string>, FilesError>> => {
     const inKb = paths.map((path) => path.slice(kbRoot.length + 1));
-    const name = `${ARCHIVE_FOLDER}/${await roomFor(inKb)}`;
+    const room = await roomFor(inKb);
+    if (!room.ok) return room;
+    const name = `${ARCHIVE_FOLDER}/${room.value}`;
     const planned = inKb.length === 0 ? ok(undefined) : await moves.plan(inKb.map((path) => ({ from: path, to: `${name}/${path}` })));
     if (!planned.ok) return planned;
     const folder = `${kbRoot}/${name}`;
