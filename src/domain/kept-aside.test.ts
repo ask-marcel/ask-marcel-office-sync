@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { archivePlaceOf, keptFolders, newerPlaces } from './kept-aside.ts';
+import { archivePlaceOf, keptFolders, keptPage, newerPlaces } from './kept-aside.ts';
 
 describe('the place of a copy in the archive', () => {
   it('is its day folder and the path that it had in the knowledge base', () => {
@@ -18,10 +18,24 @@ describe('where the text of an old copy can stand too', () => {
 
     expect(newerPlaces('2026-10-13-2', folders)).toEqual(['', '_archive/2026-10-13-3/', '_archive/2026-10-13-10/', '_archive/2026-10-14/', '_archive/kept/', '_archive/kept-2/']);
     expect(newerPlaces('2026-10-13', ['2026-10-13', '2026-10-13-2'])).toEqual(['', '_archive/2026-10-13-2/']);
+    expect(newerPlaces('2026-10-13-2', ['2026-10-12-9', '2026-10-13', 'kept-12'])).toEqual(['', '_archive/kept-12/']);
   });
 });
 
 describe('the folders for what a prune kept', () => {
+  it('hold a page that says what is in them, and that no clean-up looks there', () => {
+    expect(keptPage()).toBe(`# Old notes with your own words
+
+The clean-up takes old notes out of the copy. The ones here were changed by hand, for example with your own words, so they were
+moved here as they were and not deleted. The path of each one is the one that it had in the copy.
+
+The files that belonged to such a note and that nobody had changed were deleted, so a link to one of them leads nowhere. The
+original is still in Microsoft 365, unless it was deleted there.
+
+No clean-up looks at this folder again. You can move or delete what is here.
+`);
+  });
+
   it('are a hundred, the first one with no number', () => {
     const folders = keptFolders();
     expect([folders.length, folders[0], folders[1], folders.at(-1)]).toEqual([100, 'kept', 'kept-2', 'kept-100']);

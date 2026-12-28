@@ -18,10 +18,8 @@ export type LastUpdate = { readonly at?: string; readonly unwritten?: boolean };
 
 export type RunNotes = { readonly changed: ChangedNotes | undefined; readonly kept: ChangedNotes | undefined };
 
-const NO_NOTES: RunNotes = { changed: undefined, kept: undefined };
-
-export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false, notes: RunNotes = NO_NOTES): string =>
-  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined, changed_notes: notes.changed, kept_notes: notes.kept }, undefined, 2)}\n`;
+export const serializeLastUpdate = (at: string | undefined, lastRun?: string, unwritten = false, notes?: RunNotes): string =>
+  `${JSON.stringify({ at, last_run: lastRun, problems: unwritten ? UNWRITTEN : undefined, changed_notes: notes?.changed, kept_notes: notes?.kept }, undefined, 2)}\n`;
 
 const fieldOf = (text: string, key: 'at' | 'problems'): unknown => {
   const raw = parseJson(text);
