@@ -2573,14 +2573,16 @@ The line waits while the source is not read completely. That is so when:
 
 A run that is stopped can also have moved an old note to `_archive/`, to make room for the next one. When the item is then again
 as it was, for example under its old name, no run would write the note again. So ask-marcel-office-sync writes a line before such a
-move too. The next run of the source puts the note back when the record still names it and nothing is in its place, and the
-screen says so. This asks Microsoft nothing. A note that you delete or move by hand has no such line: it stays away until its item
+move too. The next run of the source puts the file back when the record still names exactly this file and nothing is in its place, and
+the screen says so. A run that was not stopped never does that. This asks Microsoft nothing. A note that you delete or move by hand has no such line: it stays away until its item
 changes, as before. A note that a prune deleted does not come back either.
 
 After 60 days a line goes, and the note stays where it is: delete a left one by hand. In these cases a note or a file can stay too:
 
 - A file beside a note, such as an attachment, stays while its note stays or is in use.
 - When a run was stopped two times at the same note, its attachment can stay. The screen names it.
+- A file that no record names, or whose name differs from another one only in capitals, does not come back from `_archive/`.
+- When the disk refuses the record of a source after such a move, the note does not come back by itself: look in `_archive/`.
 - A note whose name differs from one in use only in capitals stays, and no line names it.
 - When a channel of a team gets another name before its first record was saved, its note stays.
 - A version before 0.6.0 wrote no such line, so what it left, or moved to `_archive/`, is not found.
