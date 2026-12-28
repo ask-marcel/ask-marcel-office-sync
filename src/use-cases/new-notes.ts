@@ -4,6 +4,7 @@ import { contentCode } from '../domain/note-texts.ts';
 import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import type { SourceKind } from '../domain/sync-state.ts';
 import { createLeftNotes } from './left-notes.ts';
 import type { LeftNotesDeps, Seen } from './left-notes.ts';
 import type { AppendText, Files, FilesError } from './ports/files.ts';
@@ -26,10 +27,13 @@ export type NewNotes = {
   readonly under: (files: Files) => Files;
   // Over all other layers: sees what a sync asks for, also when nothing had to be written.
   readonly over: (files: Files) => Files;
-  // The sync of one source, and then a look at what earlier runs left in it. `covers`: whether this run read the part of the
-  // source that the file is in.
-  readonly after: <I extends { readonly dryRun: boolean }>(sync: Sync<I>, covers?: (input: I, path: string) => boolean) => Sync<I>;
+  // The sync of one source, and then a look at what earlier runs left in it.
+  readonly after: <I extends { readonly dryRun: boolean }>(of: Whose<I>, sync: Sync<I>) => Sync<I>;
 };
+
+// `idOf`: which source of the kind, when there can be more than one. `covers`: whether this run read the part of the source that the
+// file is in.
+export type Whose<I> = { readonly kind: SourceKind; readonly idOf?: (input: I) => string; readonly covers?: (input: I, path: string) => boolean };
 
 export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
   const { disk, append, canHoldWords, today, logger, kbRoot } = deps;
@@ -64,7 +68,7 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
       const there = await disk.exists(path);
       if (there.ok && there.value) return;
     }
-    const written = await put(newNoteLine({ path: inKb(path), code: contentCode(content), day: today() }));
+    const written = await put(newNoteLine({ path: inKb(path), code: contentCode(content), day: today(), source: seen.source }));
     if (written.ok) listed.add(path);
     else logger.warn('new-notes.unsaved', { cause: written.error.kind });
   };
@@ -75,10 +79,10 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
     if (path.endsWith(`/${STATE_FILE_NAME}`)) seen.folders.add(inKb(path).slice(0, -STATE_FILE_NAME.length - 1));
   };
 
-  const start = async (): Promise<Seen> => {
+  const start = async (source: string): Promise<Seen> => {
     const text = await disk.readText(list);
     listed = new Set((text.ok ? parseNewNotes(text.value) : []).map(({ path }) => `${kbRoot}/${path}`));
-    return { touched: new Set(), folders: new Set() };
+    return { source, touched: new Set(), folders: new Set() };
   };
 
   const withLeft = (run: SourceRun, left: LeftNotes): SourceRun => {
@@ -112,10 +116,10 @@ export const createNewNotes = (deps: NewNotesDeps): NewNotes => {
       },
     }),
     after:
-      (sync, covers = () => true) =>
+      ({ kind, idOf, covers = () => true }, sync) =>
       async (input) => {
         if (input.dryRun) return sync(input);
-        const now = await start();
+        const now = await start(idOf === undefined ? kind : `${kind}:${idOf(input)}`);
         seen = now;
         const done = await sync(input);
         seen = undefined;

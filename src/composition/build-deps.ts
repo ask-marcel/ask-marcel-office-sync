@@ -28,9 +28,11 @@ import { createSyncCalendar } from '../use-cases/sync-calendar.ts';
 import { createNotebookReaderFromCall } from '../infra/notebook-reader-marcel.ts';
 import type { NotebookReader } from '../use-cases/ports/notebook-reader.ts';
 import { createSyncNotebook } from '../use-cases/sync-notebook.ts';
+import type { SyncNotebookInput } from '../use-cases/sync-notebook.ts';
 import { createListReaderFromCall } from '../infra/list-reader-marcel.ts';
 import type { ListReader } from '../use-cases/ports/list-reader.ts';
 import { createSyncLists } from '../use-cases/sync-lists.ts';
+import type { SyncListsInput } from '../use-cases/sync-lists.ts';
 import { createPlanReaderFromCall } from '../infra/plan-reader-marcel.ts';
 import type { PlanReader } from '../use-cases/ports/plan-reader.ts';
 import { createSyncPlan } from '../use-cases/sync-plan.ts';
@@ -88,6 +90,7 @@ import type { RunSync } from '../use-cases/run-sync.ts';
 import { createRenderThread } from '../use-cases/render-thread.ts';
 import { GROUP_STATE_FILE, createSyncGroup, groupRoot } from '../use-cases/sync-group.ts';
 import { createSyncTodo } from '../use-cases/sync-todo.ts';
+import type { SyncTodoInput } from '../use-cases/sync-todo.ts';
 import { createSyncTeam } from '../use-cases/sync-team.ts';
 import type { SyncTeamInput } from '../use-cases/sync-team.ts';
 import { safeSegment } from '../domain/kb-path.ts';
@@ -772,6 +775,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncMailbox: seconds.timed(
       'mailbox',
       newNotes.after(
+        { kind: 'mailbox' },
         watched(
           'mailbox',
           afterPasses('mailbox', () => mailStatePath(config.kbRoot), syncMailbox)
@@ -781,6 +785,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncGroup: seconds.timed(
       'group',
       newNotes.after(
+        { kind: 'group', idOf: ({ group: { id } }: SyncGroupInput) => id },
         watched(
           'group',
           place(
@@ -793,6 +798,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncTodo: seconds.timed(
       'todo',
       newNotes.after(
+        { kind: 'todo', idOf: ({ list: { id } }: SyncTodoInput) => id },
         watched(
           'todo',
           place(
@@ -805,31 +811,36 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncTeam: seconds.timed(
       'team',
       newNotes.after(
+        { kind: 'team', idOf: ({ team: { id } }: SyncTeamInput) => id, covers: wasChannelRead },
         watched(
           'team',
           place(
             { sourceOf: ({ team: { id, name } }) => ({ kind: 'team', id, name }), into: (input, folder) => ({ ...input, team: { ...input.team, folder } }) },
             repaired(syncTeam)
           )
-        ),
-        wasChannelRead
+        )
       )
     ),
-    syncPeople: seconds.timed('people', newNotes.after(watched('people', repaired(syncPeople)))),
-    syncCalendar: seconds.timed('calendar', newNotes.after(watched('calendar', repaired(syncCalendar)))),
+    syncPeople: seconds.timed('people', newNotes.after({ kind: 'people' }, watched('people', repaired(syncPeople)))),
+    syncCalendar: seconds.timed('calendar', newNotes.after({ kind: 'calendar' }, watched('calendar', repaired(syncCalendar)))),
     syncChats: seconds.timed(
       'chats',
       newNotes.after(
+        { kind: 'chats' },
         watched(
           'chats',
           afterPasses('chats', () => `${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`, syncChats)
         )
       )
     ),
-    syncNotebook: seconds.timed('notebook', newNotes.after(watched('notebook', repaired(syncNotebook)))),
+    syncNotebook: seconds.timed(
+      'notebook',
+      newNotes.after({ kind: 'notebook', idOf: ({ notebook: { id } }: SyncNotebookInput) => id }, watched('notebook', repaired(syncNotebook)))
+    ),
     syncLists: seconds.timed(
       'lists',
       newNotes.after(
+        { kind: 'lists', idOf: ({ site: { id } }: SyncListsInput) => id },
         watched(
           'lists',
           place(
@@ -839,7 +850,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         )
       )
     ),
-    syncPlan: seconds.timed('plan', newNotes.after(watched('plan', place(planPlace, repaired(syncPlan))))),
+    syncPlan: seconds.timed('plan', newNotes.after({ kind: 'plan', idOf: ({ plan: { id } }: SyncPlanInput) => id }, watched('plan', place(planPlace, repaired(syncPlan))))),
     plans: plan,
     savedPlan: createSavedPlan(files, places),
     notebooks: notebook,
