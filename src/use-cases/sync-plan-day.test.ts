@@ -258,3 +258,68 @@ describe('a daily read of many cards that was killed', () => {
     expect([...files.written.keys()].filter((path) => path.startsWith('kb/Planner/Away day/') && path.endsWith('.json'))).toStrictEqual([]);
   });
 });
+
+describe('the names of the people on the cards', () => {
+  const cards = [card('a', { assigneeIds: ['sam', 'ann'] })];
+  const names = { sam: 'Sam Lee', ann: 'Ann Poe', bea: 'Bea Ray' };
+
+  it('are asked for one time a day, and a new person at once', async () => {
+    const files = await copyWith(cards, { names });
+    const more = [...cards, card('b', { assigneeIds: ['bea'] })];
+    expect((await sync(files, { at: LATER, cards: more, seed: { names } })).asked).toEqual(['details:b', 'name:bea']);
+    expect(files.written.get('kb/Planner/Offsite/_board.md')).toContain('Sam Lee, Ann Poe');
+    expect((await sync(files, { at: NEXT_DAY, cards: more, seed: { names } })).asked.filter((call) => call.startsWith('name:'))).toEqual(['name:sam', 'name:ann', 'name:bea']);
+  });
+
+  it('are asked for one time for all plans of a run', async () => {
+    const reader = createPlanReaderFake({ names, tasks: { p1: cards, p2: cards } });
+    const files = createFilesFake();
+    const syncPlan = createSyncPlan({ reader, files, clock: createClockFake(MORNING), logger: createLoggerFake(), progress: createProgressFake(), kbRoot: 'kb' });
+    for (const id of ['p1', 'p2']) await syncPlan({ plan: { ...PLAN, id, title: id }, dryRun: false, concurrency: 1 });
+    expect(reader.calls.filter((call) => call.startsWith('name:'))).toEqual(['name:sam', 'name:ann']);
+    expect(files.written.get('kb/Planner/p2/_board.md')).toContain('Sam Lee, Ann Poe');
+  });
+
+  it('are asked for again by the next plan and the next run when Microsoft was busy, and the name of before stays', async () => {
+    const reader = createPlanReaderFake({ names, tasks: { p1: cards, p2: cards } });
+    const files = createFilesFake();
+    const asked: string[] = [];
+    const syncAll = async (at: string, busy: boolean): Promise<void> => {
+      const userName: PlanReader['userName'] = async (id) => {
+        asked.push(id);
+        return busy && id === 'sam' ? err({ kind: 'throttled', message: 'busy' }) : reader.userName(id);
+      };
+      const syncPlan = createSyncPlan({
+        reader: { ...reader, userName },
+        files,
+        clock: createClockFake(at),
+        logger: createLoggerFake(),
+        progress: createProgressFake(),
+        kbRoot: 'kb',
+      });
+      for (const id of ['p1', 'p2']) await syncPlan({ plan: { ...PLAN, id, title: id }, dryRun: false, concurrency: 1 });
+    };
+    await syncAll(MORNING, false);
+    await syncAll(NEXT_DAY, true);
+    expect(asked).toEqual(['sam', 'ann', 'sam', 'ann', 'sam']);
+    expect(files.written.get('kb/Planner/p2/_board.md')).toContain('Sam Lee, Ann Poe');
+    asked.length = 0;
+    await syncAll('2026-09-13T08:00:00Z', false);
+    expect(asked).toEqual(['sam']);
+  });
+
+  it('are asked for one time a day also for a person that Microsoft no longer has', async () => {
+    const files = await copyWith(cards, { names: { ann: 'Ann Poe' } });
+    expect((await sync(files, { at: LATER, cards, seed: { names: { ann: 'Ann Poe' } } })).asked).toStrictEqual([]);
+    expect(files.written.get('kb/Planner/Offsite/_board.md')).toContain('sam, Ann Poe');
+  });
+
+  it('come on a card that shows an id, with the details that this takes', async () => {
+    const files = createFilesFake();
+    const busy: PlanReader['userName'] = async () => err({ kind: 'throttled', message: 'busy' });
+    await sync(files, { at: MORNING, cards, reader: { userName: busy } });
+    const { asked } = await sync(files, { at: LATER, cards, seed: { names } });
+    expect(asked).toEqual(['name:sam', 'name:ann', 'details:a']);
+    expect(files.written.get(noteOf('a'))).toContain('  - Sam Lee\n');
+  });
+});
