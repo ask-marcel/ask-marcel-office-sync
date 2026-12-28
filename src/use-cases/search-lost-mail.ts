@@ -37,6 +37,8 @@ export type Searched = {
   readonly found?: ReadonlyArray<string>;
   readonly whole?: boolean;
   readonly refused: ReadonlyArray<ReportEntry>;
+  // This run asked the folders for their mail. One that goes on with the queue of the run before does not.
+  readonly isSwept?: true;
 };
 
 const SEARCHING = `${MAILBOX_NAME}, looking one time for mail that is missing`;
