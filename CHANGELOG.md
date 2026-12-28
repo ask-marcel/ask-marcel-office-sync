@@ -52,8 +52,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - The `_board.md` of a plan could keep a card that Microsoft had refused to an update and that was deleted, or changed back, before the
   next one. The next update draws the board again.
 - **The note of a run that was stopped by force does not stay for good.** When its item was deleted or renamed before the next run, no run
-  looked at that note again. It now goes to `_archive/` when a run has read all of its source. In doubt it stays, and the README names
-  the cases (see `Re-running`). A note that an older version left is not found: delete it by hand.
+  looked at that note again. The same is true for the files beside a note that the disk refused. They now go to `_archive/` when a run
+  has read all of the source. In doubt they stay, and the README names the cases (see `Re-running`). What an older version left is not
+  found: delete it by hand.
 - **A note does not get lost in `_archive/` when a run is stopped.** A run could be stopped by force just after it had moved an old note
   there. When the item was then again as it was, or a chat was not in the list any more, no run wrote the note again, and nothing said
   so. The next run now puts it back and says so. It was so in each source but the mailbox and the libraries.

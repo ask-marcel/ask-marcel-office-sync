@@ -302,7 +302,9 @@ describe('a line of an earlier run', () => {
   });
 
   it('comes after what the source said itself', async () => {
-    expect(remarkOf(await run(nothing, { disk: withOld(), run: { remark: 'Two were cut.' } }))).toStartWith('Two were cut.\nA stopped run');
+    expect(remarkOf(await run(nothing, { disk: withOld(), run: { remark: 'Two were cut.' } }))).toStartWith(
+      'Two were cut.\nA run that was stopped, or a note that the disk refused, had left 1 file'
+    );
   });
 
   it('goes when a record names its note, in any capitals, or when the note is gone', async () => {

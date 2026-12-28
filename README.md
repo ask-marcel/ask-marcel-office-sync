@@ -2079,7 +2079,7 @@ When a channel is read whole and a post of the copy is not in it, ask-marcel-off
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
 If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
-If a run was stopped by force and left a note that no item has any more, see [Re-running](#re-running).
+If a run was stopped by force, or the disk refused a note, and a file was left that no item has any more, see [Re-running](#re-running).
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
@@ -2557,19 +2557,21 @@ the file. It can also lie in `_archive/`, with no file beside it. It can hold th
 text of a mail. You can delete this file, and a prune deletes it when its last write was before
 yesterday (see Prune old notes).
 
-A run that is stopped by force can leave a note that no record names. When the item of that note is deleted, or gets
-another name, before the next run, no run writes over that note. So ask-marcel-office-sync writes one line into
+A run that is stopped by force can leave a note that no record names. So can a run in which the disk refused a note, for example
+because the file was open: the files beside that note are there already. When the item is deleted, or gets another name, before
+the next run, no run writes over what was left. So ask-marcel-office-sync writes one line into
 `kb/.new-notes.jsonl` before it makes a new note: its path, a short code of its text, the day, and its source. The next run
 that gets everything of the source looks at these lines, also when the source has another name since. A note that no record
 names, and that still has exactly the text of the tool, goes to `_archive/`. A note in which somebody may have written stays
 where it is. The screen names both one time. No change file tells such a move as a deleted item.
 
-The line waits while the source is not read completely. That is so when:
+The line waits while the source is not read completely, or has nothing to save. That is so when:
 
 - Microsoft refuses a part of the source, or an item of it waits for a next try;
 - a list ends before its end, also the list of chats when the run does not name that again;
 - the list of the threads of a group, or the lists of the members of all teams, name nothing;
-- the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again.
+- the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again;
+- a run of the chats or of a group inbox finds nothing new.
 
 A run that is stopped can also have moved an old note to `_archive/`, to make room for the next one. When the item is then again
 as it was, for example under its old name, no run would write the note again. So ask-marcel-office-sync writes a line before such a
