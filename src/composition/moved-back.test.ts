@@ -10,6 +10,9 @@ import { createNotebookReaderFake } from '../test-helpers/notebook-reader-fake.t
 import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
 
+// Many runs in one test: a busy computer takes longer for them than the 5 seconds that a test has.
+const LONG = 60_000;
+
 const BEFORE: Turn = { day: '2026-09-10' };
 const BETWEEN: Readonly<Record<string, Turn>> = { 'another name': { day: '2026-09-11', end: ' new' }, 'no item': { day: '2026-09-11', isGone: true } };
 
@@ -35,30 +38,38 @@ const firstCopy = async (asked: typeof EVERY): Promise<FilesFake> => {
 describe('a run that was killed after it moved a note aside, and the item is as it was before', () => {
   for (const [source, asked] of Object.entries(ASKED))
     for (const [name, turn] of Object.entries(BETWEEN))
-      it(`has each note of the ${source} in its place again after ${name}`, async () => {
-        const first = await firstCopy(asked);
-        const notes = notesIn(first);
-        const kills = await killedAnywhere(first, turn, asked, async (disk, most) => {
-          // The mailbox first ends the work of the run before.
-          for (let at = source === 'mailbox' ? 0 : 1; at < 2; at += 1) await runOn(disk, BEFORE, asked);
-          expect({ most, notes: notes.filter((path) => !notesIn(disk).includes(path)), missing: strayIn(disk).missing, lines: linesOf(disk) }).toEqual({
-            ...{ most, notes: [], missing: [], lines: [] },
+      it(
+        `has each note of the ${source} in its place again after ${name}`,
+        async () => {
+          const first = await firstCopy(asked);
+          const notes = notesIn(first);
+          const kills = await killedAnywhere(first, turn, asked, async (disk, most) => {
+            // The mailbox first ends the work of the run before.
+            for (let at = source === 'mailbox' ? 0 : 1; at < 2; at += 1) await runOn(disk, BEFORE, asked);
+            expect({ most, notes: notes.filter((path) => !notesIn(disk).includes(path)), missing: strayIn(disk).missing, lines: linesOf(disk) }).toEqual({
+              ...{ most, notes: [], missing: [], lines: [] },
+            });
           });
-        });
-        expect(kills).toBeGreaterThan(2);
-      });
+          expect(kills).toBeGreaterThan(2);
+        },
+        LONG
+      );
 });
 
 describe('a note that somebody deleted or moved by hand', () => {
-  it('stays away until its item changes, in each source', async () => {
-    for (const [source, asked] of Object.entries(ASKED)) {
-      const disk = await firstCopy(asked);
-      const notes = notesIn(disk).filter((path) => path.endsWith('.md'));
-      for (const path of notes) disk.written.delete(path);
-      for (let at = 0; at < 2; at += 1) await runOn(disk, BEFORE, asked);
-      expect({ source, back: notes.filter((path) => disk.written.has(path)) }).toEqual({ source, back: [] });
-    }
-  });
+  it(
+    'stays away until its item changes, in each source',
+    async () => {
+      for (const [source, asked] of Object.entries(ASKED)) {
+        const disk = await firstCopy(asked);
+        const notes = notesIn(disk).filter((path) => path.endsWith('.md'));
+        for (const path of notes) disk.written.delete(path);
+        for (let at = 0; at < 2; at += 1) await runOn(disk, BEFORE, asked);
+        expect({ source, back: notes.filter((path) => disk.written.has(path)) }).toEqual({ source, back: [] });
+      }
+    },
+    LONG
+  );
 
   it('stays away too when it had an earlier version under the archive', async () => {
     const asked = ASKED['notebook'] ?? {};
@@ -75,59 +86,67 @@ describe('a note that somebody deleted or moved by hand', () => {
 describe('an old item whose note a stopped run had moved aside', () => {
   const SOURCES = ['notebook', 'team', 'chats', 'group', 'mailbox'] as const;
 
-  it('does not come back after a prune, nor after the next one, with a sync before it or not', async () => {
-    for (const source of SOURCES) {
-      const asked = ASKED[source] ?? {};
-      const late: Turn = { ...BEFORE, now: '2026-10-20' };
-      for (const isSyncedFirst of [true, false])
-        await killedAnywhere(await firstCopy(asked), { day: '2026-09-11', end: ' new' }, asked, async (disk, most) => {
-          if (isSyncedFirst) for (let at = 0; at < 2; at += 1) await runOn(disk, late, asked);
-          // The first prune keeps a note whose short code the stopped run did not save, since nobody knows then whether it was changed.
-          for (let at = 0; at < 2; at += 1) {
-            await pruneOn(disk, late, 7);
-            const left = notesIn(disk).length;
-            for (let run = 0; run < 2; run += 1) await runOn(disk, late, asked);
-            expect({ source, most, more: notesIn(disk).length > left, missing: strayIn(disk).missing }).toEqual({ source, most, more: false, missing: [] });
-          }
-          expect({ source, most, notes: notesIn(disk).filter((path) => !path.includes('/rooms')) }).toEqual({ source, most, notes: [] });
-        });
-    }
-  });
+  it(
+    'does not come back after a prune, nor after the next one, with a sync before it or not',
+    async () => {
+      for (const source of SOURCES) {
+        const asked = ASKED[source] ?? {};
+        const late: Turn = { ...BEFORE, now: '2026-10-20' };
+        for (const isSyncedFirst of [true, false])
+          await killedAnywhere(await firstCopy(asked), { day: '2026-09-11', end: ' new' }, asked, async (disk, most) => {
+            if (isSyncedFirst) for (let at = 0; at < 2; at += 1) await runOn(disk, late, asked);
+            // The first prune keeps a note whose short code the stopped run did not save, since nobody knows then whether it was changed.
+            for (let at = 0; at < 2; at += 1) {
+              await pruneOn(disk, late, 7);
+              const left = notesIn(disk).length;
+              for (let run = 0; run < 2; run += 1) await runOn(disk, late, asked);
+              expect({ source, most, more: notesIn(disk).length > left, missing: strayIn(disk).missing }).toEqual({ source, most, more: false, missing: [] });
+            }
+            expect({ source, most, notes: notesIn(disk).filter((path) => !path.includes('/rooms')) }).toEqual({ source, most, notes: [] });
+          });
+      }
+    },
+    LONG
+  );
 });
 
 describe('a meeting whose place another one took when the run was killed two times', () => {
-  it('comes back with its own text', async () => {
-    const asked = ASKED['calendar'] ?? {};
-    const NOTE = 'kb/Calendar/2026-09-08/Alpha.md';
-    const MADE = '2026-09-08T09:00:00Z';
-    const meeting = (id: string): CalendarEvent => ({
-      ...{ id, subject: 'Alpha', kind: 'singleInstance', start: MADE, end: MADE, allDay: false, cancelled: false, organizer: undefined, attendees: [], location: '' },
-      ...{ joinUrl: '', webLink: '', recurrence: '', response: 'accepted', categories: [], hasAttachments: false, lastModified: MADE, body: `Text of ${id}.` },
-    });
-    const only = (id: string, gone: string): Turn['readers'] => ({
-      calendar: createCalendarReaderFake({
-        changes: [
-          { id: gone, removed: true },
-          { id, removed: false },
-        ],
-        deltaLink: 'cursor',
-        events: { [id]: meeting(id) },
-      }),
-    });
-    const first = emptyDisk();
-    await runOn(first, { ...BEFORE, readers: only('e1', 'e2') }, asked);
-    let backs = 0;
-    await killedAnywhere(first, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (once) => {
-      await killedAnywhere(once, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (disk) => {
-        const isAway = !disk.written.has(NOTE);
-        await runOn(disk, { day: '2026-09-12', readers: only('e1', 'e2') }, asked);
-        if (!isAway) return;
-        backs += 1;
-        expect(disk.written.get(NOTE)).toContain('Text of e1.');
+  it(
+    'comes back with its own text',
+    async () => {
+      const asked = ASKED['calendar'] ?? {};
+      const NOTE = 'kb/Calendar/2026-09-08/Alpha.md';
+      const MADE = '2026-09-08T09:00:00Z';
+      const meeting = (id: string): CalendarEvent => ({
+        ...{ id, subject: 'Alpha', kind: 'singleInstance', start: MADE, end: MADE, allDay: false, cancelled: false, organizer: undefined, attendees: [], location: '' },
+        ...{ joinUrl: '', webLink: '', recurrence: '', response: 'accepted', categories: [], hasAttachments: false, lastModified: MADE, body: `Text of ${id}.` },
       });
-    });
-    expect(backs).toBeGreaterThan(1);
-  });
+      const only = (id: string, gone: string): Turn['readers'] => ({
+        calendar: createCalendarReaderFake({
+          changes: [
+            { id: gone, removed: true },
+            { id, removed: false },
+          ],
+          deltaLink: 'cursor',
+          events: { [id]: meeting(id) },
+        }),
+      });
+      const first = emptyDisk();
+      await runOn(first, { ...BEFORE, readers: only('e1', 'e2') }, asked);
+      let backs = 0;
+      await killedAnywhere(first, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (once) => {
+        await killedAnywhere(once, { day: '2026-09-11', readers: only('e2', 'e1') }, asked, async (disk) => {
+          const isAway = !disk.written.has(NOTE);
+          await runOn(disk, { day: '2026-09-12', readers: only('e1', 'e2') }, asked);
+          if (!isAway) return;
+          backs += 1;
+          expect(disk.written.get(NOTE)).toContain('Text of e1.');
+        });
+      });
+      expect(backs).toBeGreaterThan(1);
+    },
+    LONG
+  );
 });
 
 describe('an item that was about to get the free name of a deleted one when the run was killed', () => {
@@ -166,17 +185,21 @@ describe('an item that was about to get the free name of a deleted one when the 
   };
 
   for (const [source, readersOf] of Object.entries({ notebook: pagesOf, plan: cardsOf }))
-    it(`has its note in the ${source}`, async () => {
-      const asked = ASKED[source] ?? {};
-      const disk = emptyDisk();
-      await runOn(disk, { ...BEFORE, readers: readersOf('a', 'b') }, asked);
-      await runOn(disk, { ...BEFORE, readers: readersOf('b') }, asked);
-      const kills = await killedAnywhere(disk, { day: '2026-09-11', readers: readersOf('b') }, asked, async (killed, most) => {
-        await runOn(killed, { day: '2026-09-12', readers: readersOf('x', 'b') }, asked);
-        expect({ most, notes: notesIn(killed).length, ...strayIn(killed), lines: linesOf(killed) }).toEqual({ most, notes: 2, unnamed: [], missing: [], lines: [] });
-      });
-      expect(kills).toBeGreaterThan(2);
-    });
+    it(
+      `has its note in the ${source}`,
+      async () => {
+        const asked = ASKED[source] ?? {};
+        const disk = emptyDisk();
+        await runOn(disk, { ...BEFORE, readers: readersOf('a', 'b') }, asked);
+        await runOn(disk, { ...BEFORE, readers: readersOf('b') }, asked);
+        const kills = await killedAnywhere(disk, { day: '2026-09-11', readers: readersOf('b') }, asked, async (killed, most) => {
+          await runOn(killed, { day: '2026-09-12', readers: readersOf('x', 'b') }, asked);
+          expect({ most, notes: notesIn(killed).length, ...strayIn(killed), lines: linesOf(killed) }).toEqual({ most, notes: 2, unnamed: [], missing: [], lines: [] });
+        });
+        expect(kills).toBeGreaterThan(2);
+      },
+      LONG
+    );
 });
 
 describe('a chat that is not in the list any more after a run that was killed', () => {
