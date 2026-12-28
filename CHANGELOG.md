@@ -15,7 +15,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A prune can leave old notes in their place, or move them, so the limit of days is no hard limit any more (see `New`). Its
   output can have more counts at the end of a line, and `--dry-run` names each file that stays.
 - The row of a pruned note can have an `archive_path`, and one of the archive can name one copy of a day folder.
-- `kb/.last-update.json` has the field `kept_notes` when the prune of the last run moved files that somebody had changed.
+- `kb/.last-update.json` has the field `kept_notes` when a prune, by the command or by an update, moved files that somebody had changed.
+  It stays until another prune moves some, and `run` in it says of which run it is.
 - `kb/.note-texts.json` names the copies in `_archive/` too. Each `.note-texts.json` that was damaged gets `"gap": true`.
 - `kb/.kept-moves.json` is new. It is there only after a prune that was stopped while it moved changed files.
 - A change that is only in a text of a Planner task (its description, the words of a checklist item, a link) can come up to one day late.

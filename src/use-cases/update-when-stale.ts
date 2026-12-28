@@ -1,5 +1,5 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
-import { lacksProblems, parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
+import { LAST_UPDATE_FILE, heldKeptNotes, lacksProblems, parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
 import type { LastUpdate } from '../domain/last-update.ts';
 import { refusedOf, sumOfWords } from '../domain/prune-summary.ts';
 import { changedNotesOf } from '../domain/mended-notes.ts';
@@ -24,8 +24,6 @@ import type { Result } from '../domain/result.ts';
 import type { RunFailure } from './run-sync.ts';
 import { leftCopiesLine } from './repairs.ts';
 import type { CopiesByCause } from './unnamed-copies.ts';
-
-export const LAST_UPDATE_FILE = '.last-update.json';
 
 export type UpdateInput = RunSyncInput & {
   readonly maxAgeMinutes?: number;
@@ -70,7 +68,7 @@ const recordPath = (deps: UpdateWhenStaleDeps): string => `${deps.kbRoot}/${LAST
 // What the record holds of the last full update, or nothing when there is no record.
 const heldRecord = async (deps: UpdateWhenStaleDeps): Promise<LastUpdate> => {
   const text = await deps.files.readText(recordPath(deps));
-  return text.ok ? { at: parseLastUpdate(text.value), unwritten: lacksProblems(text.value) } : {};
+  return text.ok ? { at: parseLastUpdate(text.value), unwritten: lacksProblems(text.value), kept: heldKeptNotes(text.value) } : {};
 };
 
 // A run that got to the end: `unwritten` says that its problem file is not whole.
@@ -103,9 +101,9 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, ran, unwritten, kept, left }: Ended): Promise<string> => {
   const stopped = left === undefined ? [] : [...left.changed, ...left.again].filter((copy) => copy.endsWith('.md'));
   const changed = changedNotesOf(deps.kbRoot, [...new Set([...ran.flatMap(({ changedNotes = [] }) => changedNotes), ...stopped])]);
-  const notes = { changed, kept: changedNotesOf(deps.kbRoot, kept) };
-  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, notes);
   const held = await heldRecord(deps);
+  const notes = { changed, kept: changedNotesOf(deps.kbRoot, kept) ?? held.kept };
+  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten, notes);
   return serializeLastUpdate(held.at, at, held.unwritten, notes);
 };
 
