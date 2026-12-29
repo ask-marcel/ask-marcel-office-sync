@@ -22,6 +22,12 @@ export const MOST_PIECES = 8;
 // minute, 2026-12-25), so a piece with this much ends within its time limit.
 const PIECE_WEIGHT = 8000;
 
+// The first run of a piece tries the near tests of each file one after the other, some 50 seconds a file, and after 10 minutes the
+// piece is red with no fault tried: 7 files took 7:14 minutes, and 11 went over it (2026-12-29). So many small files need more
+// pieces too, and each file weighs something before its first changed line.
+const PIECE_FILES = 4;
+const FILE_WEIGHT = 1500;
+
 type Load = { readonly weight: number; readonly files: ReadonlyArray<string> };
 
 const lightest = (loads: ReadonlyArray<Load>): number => loads.reduce((best, load, at) => (load.weight < (loads[best]?.weight ?? Infinity) ? at : best), 0);
@@ -30,12 +36,12 @@ const lightest = (loads: ReadonlyArray<Load>): number => loads.reduce((best, loa
 // spread and the small ones level the pieces out.
 export const planOf = (files: ReadonlyArray<Weighed>): ReadonlyArray<Piece> => {
   const total = files.reduce((sum, file) => sum + file.weight, 0);
-  const pieces = Math.min(MOST_PIECES, files.length, Math.max(1, Math.ceil(total / PIECE_WEIGHT)));
+  const pieces = Math.min(MOST_PIECES, files.length, Math.max(Math.ceil(total / PIECE_WEIGHT), Math.ceil(files.length / PIECE_FILES)));
   const heaviestFirst = files.toSorted((a, b) => b.weight - a.weight || a.path.localeCompare(b.path));
   const empty: ReadonlyArray<Load> = Array.from({ length: pieces }, () => ({ weight: 0, files: [] }));
   const loads = heaviestFirst.reduce((carried, file) => {
     const to = lightest(carried);
-    return carried.map((load, at) => (at === to ? { weight: load.weight + file.weight, files: [...load.files, file.path] } : load));
+    return carried.map((load, at) => (at === to ? { weight: load.weight + file.weight + FILE_WEIGHT, files: [...load.files, file.path] } : load));
   }, empty);
   return loads.map((load, piece) => ({ piece, files: load.files.toSorted().join(',') }));
 };

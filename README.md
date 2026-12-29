@@ -2681,11 +2681,12 @@ it. `mutate:changed` and `mutate:staged` follow the run with `scripts/check-muta
 which reads the report the run just wrote and fails on any single file under the break.
 
 CI tests only the changed lines, those of the pull request or of the pushed range, on every pull request
-and push. `scripts/changed-lines.ts` finds them, and every fault that touches one is put in, also one that
-starts or ends on an old line. `scripts/mutation-plan.ts` spreads the files over one to eight pieces that
-run side by side. In each piece `scripts/mutate-lines.ts` stops Stryker after 25 minutes and holds each
-file to the break with what was measured. The faults that did not fit in the time are named in the summary
-of the job and are no failure. They are tried one of each file in turn, spread over the file, so a large
+and push. `scripts/changed-lines.ts` finds them, and every fault that touches one is put in, also one
+that starts or ends on an old line. `scripts/mutation-plan.ts` spreads the files over one to eight pieces
+that run side by side. It counts the changed lines and the files: a piece first runs the tests near each
+of its files. In each piece `scripts/mutate-lines.ts` stops Stryker after 25 minutes and holds each file
+to the break with what was measured. The faults that did not fit in the time are named in the summary of
+the job and are no failure. They are tried one of each file in turn, spread over the file, so a large
 file never drops out as a whole. The check `gates` waits for all pieces and is red when one fails, is
 cancelled or does not run.
 

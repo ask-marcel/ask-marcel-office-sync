@@ -45,6 +45,17 @@ describe('dividing the changed files into mutation pieces', () => {
     expect(planOf([])).toStrictEqual([]);
   });
 
+  it('gives many files with few changed lines more pieces, since the first run of a piece takes longer with each file', () => {
+    const small = Object.fromEntries(Array.from({ length: 19 }, (_, at) => [`src/s${at}.ts`, 100]));
+    const filesIn = (weights: Readonly<Record<string, number>>): ReadonlyArray<number> => planOf(sized(weights)).map((piece) => piece.files.split(',').length);
+
+    expect(filesIn({ 'src/a.ts': 900, 'src/b.ts': 900, 'src/c.ts': 0, 'src/d.ts': 0 })).toStrictEqual([4]);
+    expect(filesIn({ 'src/a.ts': 900, 'src/b.ts': 900, 'src/c.ts': 0, 'src/d.ts': 0, 'src/e.ts': 0 })).toStrictEqual([3, 2]);
+    expect(filesIn(small)).toStrictEqual([4, 4, 4, 4, 3]);
+    // The large files stay alone, and no piece gets all of the small ones.
+    expect(filesIn({ ...small, 'src/a.ts': 9000, 'src/b.ts': 8000 })).toStrictEqual([1, 1, 5, 5, 5, 4]);
+  });
+
   it('never makes more than the most pieces nor an empty one, and holds each file of this repository one time', () => {
     const paths = Bun.spawnSync(['git', 'ls-files', 'src/domain', 'src/use-cases'], { cwd: join(import.meta.dir, '..') })
       .stdout.toString()
