@@ -4,6 +4,7 @@ import {
   renderLibraryPicker,
   renderPeopleByOrder,
   renderPeopleNotTaken,
+  renderNewSources,
   renderProblemFile,
   renderReportPointer,
   renderSinceQuestion,
@@ -40,6 +41,7 @@ export const pickerView: PickerView = {
   notComplete: renderNotComplete,
   listsRefused: renderListsRefused,
   stillFresh: renderStillFresh,
+  newSources: renderNewSources,
   changeFile: renderChangeFile,
   problemFile: renderProblemFile,
 };

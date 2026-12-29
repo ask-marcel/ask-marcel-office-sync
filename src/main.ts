@@ -28,6 +28,10 @@ import { printLine, printNotice } from './infra/output.ts';
 import { createStderrStatus } from './infra/progress-bar.ts';
 import { createLockGuard } from './use-cases/lock-guard.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
+import type { HoldStore } from './use-cases/hold-store.ts';
+
+// How a command ended, and what it still does when the knowledge base is free for another run.
+type Ended = { readonly code: number; readonly after?: (hold: HoldStore) => Promise<void> };
 
 // The exit code of a run that the files under the old name stop, or nothing when the run can go on. Only
 // a run that holds the knowledge base asks: of two starts, the second could take what the first one left
@@ -42,12 +46,12 @@ const refusedByOldFiles = async (kbRoot: string): Promise<number | undefined> =>
 type BeforeWrite = () => Promise<void>;
 
 // The settings are read here, after a run that writes gave them their new name.
-const start = async (options: { readonly value: Options }, input: ConfigInput, beforeWrite?: BeforeWrite): Promise<number> => {
+const start = async (options: { readonly value: Options }, input: ConfigInput, beforeWrite?: BeforeWrite): Promise<Ended> => {
   const config = await readKeptConfig(input, createBunFiles());
   const pruning = await preparePrune(options.value, config.kbRoot, createBunFiles(), dayIn(new Date().toISOString(), config.timezone));
   if (pruning.ok) return work(options, config, pruning.value, beforeWrite);
   printLine(pruning.error);
-  return EXIT_BAD_OPTIONS;
+  return { code: EXIT_BAD_OPTIONS };
 };
 
 // Another run works in the knowledge base now, so this one ends as a run that finds it held.
@@ -90,15 +94,21 @@ const run = async (): Promise<number> => {
   }
   // A dry run writes nothing, so it moves no file and no lock stops it.
   const command = lockCommand(options.value);
-  if (command === undefined) return start(options, input);
+  if (command === undefined) return (await start(options, input)).code;
   // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
   const lockPath = `${kbRoot}/${LOCK_FILE}`;
   const signs = { alive: processAlive, start: createProcessStart(), beat: createLockBeat(lockPath) };
   const lock = createLockFileAt(lockPath);
   const guard = createLockGuard({ lock, stop: stopAsHeld, kbRoot });
   const hold = createHoldStore({ ...signs, lock, guard, show: createStderrStatus(), pid: process.pid, clock: createSystemClock(), kbRoot });
-  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input, guard.look));
-  if (held.ok) return held.value;
+  const held = await hold(command, async (): Promise<Ended> => {
+    const refused = await refusedByOldFiles(kbRoot);
+    return refused === undefined ? start(options, input, guard.look) : { code: refused };
+  });
+  if (held.ok) {
+    await held.value.after?.(hold);
+    return held.value.code;
+  }
   printLine(held.error.message);
   return held.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
 };
@@ -120,21 +130,22 @@ const prune = async (deps: BuiltDeps, options: Options, pruning: PreparedPrune):
 };
 
 // Takes the parsed options as `run` holds them, so the lines below read as they did before the lock.
-const work = async (options: { readonly value: Options }, config: Config, pruning: PreparedPrune, beforeWrite?: BeforeWrite): Promise<number> => {
+const work = async (options: { readonly value: Options }, config: Config, pruning: PreparedPrune, beforeWrite?: BeforeWrite): Promise<Ended> => {
   const deps = buildDeps(config, { ...(beforeWrite !== undefined && { beforeWrite }) });
   await keepPrune(deps, pruning, beforeWrite);
-  if (options.value.command === 'prune') return prune(deps, options.value, pruning);
+  if (options.value.command === 'prune') return { code: await prune(deps, options.value, pruning) };
   // One thing fetched: the path of its note is the whole answer, alone on stdout for a caller to read.
   if (options.value.command === 'get' && options.value.target !== undefined) {
     const got = await deps.getOne({ target: options.value.target, maxBytes: options.value.maxSizeMb * MB });
     printLine(got.ok ? got.value.path : `failed at ${got.error.step}: ${got.error.message}`);
     // Beside the path and not in it: the file landed, without a part that no later run asks for.
     if (got.ok && got.value.lost !== undefined) printNotice(`warning: not all of the file was read: ${readableReason(got.value.lost)}. Get it again later.`);
-    return exitCodeOfGet(got);
+    return { code: exitCodeOfGet(got) };
   }
-  const summaries = await deps.runSync(runInputOf(options.value, pruning.request));
+  const input = runInputOf(options.value, pruning.request);
+  const summaries = await deps.runSync(input);
   if (!summaries.ok) printLine(stoppedLine(summaries.error));
-  return exitCodeOf(summaries);
+  return { code: exitCodeOf(summaries), after: async (hold) => deps.tellNew({ input, ran: summaries, hold }) };
 };
 
 try {
