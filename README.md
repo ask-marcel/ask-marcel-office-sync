@@ -81,66 +81,6 @@ program (step 2). When the first run was cut off just before it wrote the notice
 Each such run writes the notice when it is not there, also in a knowledge base that `decant` never used. So leave
 `kb/.decant.json` where it is: it is harmless.
 
-### Who can open a site
-
-Each SharePoint site gets one `_members.md` beside its libraries. The data comes from
-`list-sharepoint-site-members`. The page gives:
-
-- The Microsoft 365 group of the site, and the owners and members of that group.
-- The SharePoint groups on the document library, with their roles.
-- The sharing links on the document library, with their roles.
-
-```markdown
-# Who can open Espace Contoso
-
-## Owners
-
-- [Jane Doe](<../../People/Jane Doe.md>) (jane@example.com)
-
-## Members
-
-- Jane Doe (jane@example.com)
-- Sam Lee, guest
-
-## SharePoint groups
-
-- Contoso Team Visitors: read
-```
-
-Graph does not list the persons in a SharePoint group. Thus the group members are the minimum set
-of persons who can open the site. Graph shows a caller who is not a site owner only the grants that
-apply to that caller. A file with unique permissions is not in this page.
-
-If the People sync wrote a page for a person, the name links to that page. The links come from
-the last People sync, and stay when no later run refreshes the directory. A person without a page at that
-time gets a link after the next People sync.
-
-Loop workspaces and OneDrives do not get this page, because they have no Microsoft 365 group. If
-Graph does not give the data, the run keeps the old page and continues. If the answer does not
-change, the run does not write the page again. If the site gives an empty answer, the run moves
-the old page to `_archive/`.
-
-### Time limit of a conversion
-
-ask-marcel-office-sync converts each file in a child process of its own. One file cannot stop the run: a workbook
-of millions of cells can take many minutes and a lot of memory to read. When a conversion takes
-longer than `--convert-timeout` (default 120 seconds), ask-marcel-office-sync stops the child process. The file then
-fails with the reason `the conversion took longer than 120 s and was stopped`, and the other files
-continue. When the child process stops on its own, for example because it has no more memory, the
-reason gives the exit code and the last line of the error.
-
-This failure is the same as other failures. ask-marcel-office-sync tries the file again on the next run, three runs
-in all (see What did not make it in). If a file always needs more time, set a longer limit for one
-run:
-
-```bash
-ask-marcel-office-sync update --convert-timeout 900
-```
-
-The limit applies to the conversion only. The download of a file has its own limit of 5 minutes.
-Loop pages, Whiteboard files, and the PDF of a deck come from Microsoft Graph, not from a child
-process, so the limit does not apply to them.
-
 ### What did not make it in
 
 Anything left behind is named in `_sync-report.md` beside the source it came from, newest run
