@@ -238,3 +238,147 @@ thread of that mail. A group inbox gives the same thread rows, with the id of th
 folder. The Teams chats give a row for each note of a chat and a day: a new message, an edited
 message, or a deleted message. A Teams channel gives a row for each post: a new reply, an edited
 message, a deleted reply, or a deleted post.
+
+### Time zone
+
+ask-marcel-office-sync uses one time zone for each knowledge base. The zone sets these values:
+
+- the day folder of a mail thread
+- the time of each message in a thread note
+- the start and the end of a calendar event
+- the completed day of a task, when Microsoft 365 gives it with a time
+- the day folder of a Teams post
+- the days on each `_index.md` page.
+
+ask-marcel-office-sync keeps the zone in `kb/.sync-settings.json`, together with the day from How far back. Each later run
+uses the kept zone, also on a machine in a different zone. With no zone kept, a run uses the zone of
+the machine. Thread notes and calendar notes give the zone in their `timezone:` line.
+
+When the file has a zone that the machine does not know, for example a name with a typing error, the run does not
+stop. It uses the zone of the machine and prints one line on stdout that starts with `warning: `, with the wrong
+value and the zone that it uses. A sync that writes then keeps the zone of the machine in the file, so the line comes one
+time. A dry run, `prune` and `get` do not keep it, so there the line comes each time.
+`ask-marcel-office-sync get` gives the line in its log on stderr.
+
+The chats keep the zone that they were filed in. When the machine does not know that zone, the chats stop before
+ask-marcel-office-sync reads or files one of them: in another zone, a message could stand in two notes or in none. The
+message names the zone, `kb/_sync-report.md` and the problem file name the chats as failed, and an update goes on with the
+other sources and ends with exit code 3. Run ask-marcel-office-sync on a machine that knows the zone, or install a newer
+version. The chats then go on from where they were. A prune in the same run still deletes the old chat notes.
+
+Chats of version 0.3.0 or older do not keep the name of their zone, so they cannot stop. Run this version one time on a
+machine that knows the zone, before you use the folder on another machine.
+
+To change the zone, run one time with `--timezone`. ask-marcel-office-sync keeps the new zone for all later runs:
+
+```bash
+ask-marcel-office-sync update --timezone Asia/Shanghai
+```
+
+A dry run keeps nothing. After the change, each mail, event, post and chat message stays in one current note:
+
+- A thread folder that is already in `kb/` does not move.
+- The note of an event or of a Teams post moves to the folder of its new day when the event or the post
+  changes.
+- The day notes of a chat stay as they are. The new zone starts on the day after the last day note of the
+  chat. Near that day, a note can hold a message of the day beside it. The heading of that message gives
+  its day and its hour.
+
+When the old zone cannot be written down with the chats, the run stops before it writes anything. Run the
+same command again.
+
+### Options
+
+You can give many source flags in one command. ask-marcel-office-sync syncs all the sources that they name.
+
+A flag that names one source (`--team`, `--chat`, `--plan` and the others with a name, an id or an address)
+takes one name. For two teams, run the command one time for each, and each later `update` syncs both. For every
+team, give `--teams all`. A command that gives such a flag, or a setting such as `--since`, more than once does
+nothing and ends with exit code 2, and so does one with both `--site-id` and `--site-url`.
+
+A site that you name alone (`--site-id` or `--site-url`, with no `--drive-id`) is asked about: you choose its
+libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes all of them and asks nothing.
+
+| Option | Meaning |
+|---|---|
+| `--site-id <id>` | Sync this site without showing the picker |
+| `--site-url <url>` | Sync the site at this address, for sites the search index does not list |
+| `--drive-id <id>` | Sync only this library; repeat for several |
+| `--mailbox` | Sync your Outlook mailbox without showing the picker |
+| `--people` | Sync the people directory, everyone in your Teams, without the picker: one call for each person. With `update`: refresh it too |
+| `--calendar` | Sync your Outlook calendar without showing the picker |
+| `--group-id <id>` | Sync one group inbox without the picker, by its id or its address |
+| `--todo-list <name>` | Sync one To Do list without the picker, by its name or its id |
+| `--team <name>` | Sync every channel of one Team without the picker, by its name or its id |
+| `--notebook <name>` | Sync one OneNote notebook without the picker, by its name or its id |
+| `--lists <site>` | Sync the lists of one SharePoint site without the picker, by its name, its id or its address |
+| `--lists all` | Sync the lists of every SharePoint site without the picker. Loop workspaces and your OneDrive are not included (see What a SharePoint lists sync writes) |
+| `--plan <title>` | Sync one Planner plan without the picker, by its title among the plans listed or by its id |
+| `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. ask-marcel-office-sync keeps the chat for `update` (see What a Teams chats sync writes) |
+| `--sites all` | Sync every SharePoint site with all its libraries, without the picker. Loop workspaces and your OneDrive are not included |
+| `--loop all` | Sync every Loop workspace without the picker |
+| `--onedrive` | Sync your OneDrive without the picker |
+| `--teams all` | Sync every Team with all its channels, without the picker |
+| `--groups all` | Sync every group inbox without the picker |
+| `--todo-lists all` | Sync every To Do list without the picker, and keep the choice: each later `update` also takes the lists made since (see What a To Do sync writes) |
+| `--notebooks all` | Sync every OneNote notebook without the picker |
+| `--plans all` | Sync every Planner plan without the picker |
+| `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
+| `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
+| `--only <kinds>` | Only with `update`: sync only these kinds of source, with commas, for example `mailbox,chats,team` |
+| `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `lists,plan` |
+| `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
+| `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
+| `--delete-unknown` | With `prune`: delete in this one run also the old notes of which no record says whether you wrote in them. Your words in such a note are gone. Never kept |
+| `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
+| `--prune-skip <kinds>` | Leave these kinds of source out of the prune, with commas, for example `site,notebook`. Kept with the number |
+| `--prune-keep-folder <name>` | Keep the threads of this mail folder; repeat for more folders. Kept with the number |
+| `--prune-keep-list <file>` | Keep each unit of this file, one `<source_kind> <source> <key>` on each line. Read at each prune |
+| `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see How far back) |
+| `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see A window that moves) |
+| `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
+| `--dry-run` | Report what would be done and write nothing |
+| `--max-size-mb <n>` | Skip files larger than this (default 50) |
+| `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
+| `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). ask-marcel-office-sync tries the file again on the next run (see Time limit of a conversion) |
+| `--refresh` | List the sites afresh instead of drawing the picker from the ones last seen |
+| `--timezone <zone>` | IANA zone of the knowledge base, for example `Asia/Shanghai`. ask-marcel-office-sync keeps it for all later runs (see Time zone). Default: the kept zone, or the zone of this machine |
+
+## Configuration
+
+Read once at startup, in `src/composition/config.ts`:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KB_ROOT` | Folder the knowledge base is written to. `--out` has priority over it | `kb` |
+| `KB_LOG_LEVEL` | Winston level; logs go to stderr, output to stdout. Each log line is JSON and has a `timestamp` in UTC | `error` |
+
+## Keep a copy in git (optional)
+
+ask-marcel-office-sync does not need git and does not read git. The old versions are in `_archive/`, and the
+reports are in `_sync-report.md`. To keep a history of each change, you can make the export folder a
+git repository:
+
+1. In the export folder, run `git init`.
+2. Add a `.gitattributes` file with the line `* -text`. Then git keeps each file as ask-marcel-office-sync wrote it.
+3. Add a `.gitignore` file with the lines `.sync-cursor.json`, `.note-texts.json` and `*.~??????`. The cursor file
+   changes on each run, and the second file when a note changes. The pattern is for a file that can stay after a stopped write.
+4. On Windows, run `git config core.longpaths true` and `git config core.quotepath false`.
+5. For the originals and the pictures, use Git LFS, for example
+   `git lfs track "*.pdf" "*.docx" "*.xlsx" "*.pptx" "*.png" "*.jpg" "*.gif" "*.zip"`.
+
+Then make a commit after each run that finished, with exit code 0 or 3. In PowerShell:
+
+```powershell
+ask-marcel-office-sync update
+if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3) { git add -A; git commit -q -m "ask-marcel-office-sync update $(Get-Date -Format yyyy-MM-dd)" }
+```
+
+In a POSIX shell:
+
+```bash
+ask-marcel-office-sync update; code=$?
+if [ "$code" -eq 0 ] || [ "$code" -eq 3 ]; then git add -A && git commit -q -m "ask-marcel-office-sync update $(date +%F)"; fi
+```
+
+A run that found nothing new changes no file that git keeps, so git has nothing to commit.
