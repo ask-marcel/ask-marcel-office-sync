@@ -22,8 +22,8 @@ describe('a new channel or library of a source that is copied', () => {
     expect(sources?.joined.map(({ id }) => id)).toEqual(['c3', 'd3']);
     expect(chosenIn(files)).toEqual({
       sources: [
-        { kind: 'team', ...item('t1'), parts: [item('c3')], since: '2026-12-02' },
-        { kind: 'site', ...item('s1'), webUrl: site('s1').webUrl, parts: [item('d3')], since: '2026-12-02' },
+        { kind: 'team', ...item('t1'), parts: [{ ...item('c3'), joined: true }], since: '2026-12-02' },
+        { kind: 'site', ...item('s1'), webUrl: site('s1').webUrl, parts: [{ ...item('d3'), joined: true }], since: '2026-12-02' },
       ],
       asked: [],
     });
@@ -69,7 +69,8 @@ describe('a new channel or library of a source that is copied', () => {
 
     await files.writeText(CHOSEN, JSON.stringify({ version: 1, sources: [], asked: [] }));
     const { sources } = await lookAt(files, day(3), PARTS);
-    expect([sources?.new.length, sources?.joined.map(({ id }) => id)]).toEqual([0, ['c3', 'd3']]);
+    // With the time of the look at which it joins, so the report of that look names it.
+    expect(sources).toMatchObject({ new: [], joined: ['c3', 'd3'].map((id) => ({ id, firstSeen: day(3) })) });
   });
 
   it('leaves a new notebook of the site to the question', async () => {

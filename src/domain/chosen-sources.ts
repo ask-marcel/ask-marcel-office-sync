@@ -25,7 +25,11 @@ export type Refusal = {
 };
 
 // A library of a site, a channel of a team, or a group or a site whose list is still to be read.
-export type Part = Named & Refusal;
+export type Part = Named &
+  Refusal & {
+    // It came in by itself, new in a source that is copied, and no run has tried it yet. Nobody chose it, so nothing misses it until then.
+    readonly joined?: true;
+  };
 
 export type ChosenSource = Named &
   Refusal & {
@@ -92,7 +96,7 @@ const mergedParts = (held: ChosenSource, added: ChosenSource): Pick<ChosenSource
   // One chosen again after it had no access is a new choice, with its days before it.
   const fresh = added.parts.map((part) => {
     const before = known.get(part.id);
-    return before === undefined || hasNoAccess(before) ? part : before;
+    return before === undefined || before.joined === true || hasNoAccess(before) ? part : before;
   });
   const others = (held.parts ?? []).filter((part) => !fresh.some((one) => one.id === part.id));
   return { parts: [...others, ...fresh] };
@@ -179,7 +183,7 @@ export const datedOn = (chosen: Chosen, today: string): Chosen => ({
   asked: chosen.asked.map((asked) => ({ ...asked, since: asked.since ?? today })),
 });
 
-export const partsMissing = (parts: ReadonlyArray<Part> | undefined): ReadonlyArray<Part> => (parts ?? []).filter((part) => !hasNoAccess(part));
+export const partsMissing = (parts: ReadonlyArray<Part> | undefined): ReadonlyArray<Part> => (parts ?? []).filter((part) => part.joined !== true && !hasNoAccess(part));
 
 const missingParts = (entry: { readonly parts?: ReadonlyArray<Part> }): ReadonlyArray<string> => [...new Set(partsMissing(entry.parts).map((part) => part.name))];
 
@@ -219,7 +223,7 @@ const isText = (value: unknown): boolean => typeof value === 'string';
 const isTrue = (value: unknown): boolean => value === true;
 const isTexts = (value: unknown): boolean => Array.isArray(value) && value.every(isText);
 const isNamed = (value: unknown): boolean => isRecord(value) && isText(value['id']) && isText(value['name']);
-const isPart = (value: unknown): boolean => isNamed(value) && hasForm(value, REFUSAL);
+const isPart = (value: unknown): boolean => isNamed(value) && hasForm(value, { ...REFUSAL, joined: isTrue });
 const isParts = (value: unknown): boolean => Array.isArray(value) && value.every(isPart);
 const isFollow = (value: unknown): boolean => hasForm(value, { all: isTrue, chat: isText });
 const isAsk = (value: unknown): boolean => {
