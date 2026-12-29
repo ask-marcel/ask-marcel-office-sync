@@ -74,7 +74,7 @@ const NEW_HEADING = '## New, not copied';
 
 const WAIT_NOTE = 'You can open these too. Each one waits for the next look, because Microsoft did not say yet which site it has.';
 
-const NEW_NOTE = 'You can open these since the first look for new sources, and nothing of them is copied.';
+const NEW_NOTE = 'You can open these since the first look for new sources, and they are not copied.';
 
 const KIND_WORDS: Readonly<Record<NewSource['kind'], string>> = {
   team: 'Team',
@@ -91,7 +91,8 @@ const seenLine = ({ kind, name }: SeenSource): string => `- ${KIND_WORDS[kind]}:
 
 const newLine = (source: NewSource): string => {
   const above = source.parent === undefined ? '' : ` (${oneLine(source.parent.name)})`;
-  return `${seenLine(source)}${source.siteUrl === undefined || source.kind === 'site' ? '' : ', with its site'}${above}`;
+  const site = source.copy?.[0] === '--site-url' ? ', only its site is not copied' : ', with its site';
+  return `${seenLine(source)}${source.siteUrl === undefined || source.kind === 'site' ? '' : site}${above}`;
 };
 
 // Said until the second look, so for a day, and no source of it is named: most were left out on purpose.

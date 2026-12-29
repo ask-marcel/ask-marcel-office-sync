@@ -48,7 +48,7 @@ describe('the first look', () => {
 });
 
 describe('a later look', () => {
-  it('names each new source with the command that copies it, and asks for an address one time', async () => {
+  it('names each new source with the command that copies it, and asks again for the address of a group that had none', async () => {
     const files = await afterFirst();
     const { sources, calls } = await lookAt(files, day(2), {
       ...NEW_TEAM,
@@ -86,8 +86,8 @@ describe('a later look', () => {
       { ...item('d3'), kind: 'library', parent: one, firstSeen },
     ]);
     expect(sources?.firstLook).toEqual({ at: day(1), notCopied: 9 });
-    expect(calls.filter((call) => call.startsWith('address'))).toEqual(['address:t3', 'address:g2']);
-    expect((await lookAt(files, day(3), FIRST)).calls.filter((call) => call.startsWith('address'))).toHaveLength(0);
+    expect(calls.filter((call) => call.startsWith('address'))).toEqual(['address:t1', 'address:t3', 'address:g1', 'address:g2']);
+    expect((await lookAt(files, day(3), FIRST)).calls.filter((call) => call.startsWith('address'))).toEqual(['address:t1', 'address:g1']);
   });
 
   it('comes 24 hours after the last one, and gives the answer of the last one until then', async () => {

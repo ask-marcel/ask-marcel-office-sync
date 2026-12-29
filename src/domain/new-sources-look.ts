@@ -34,7 +34,11 @@ const copyOf = (source: OpenSource, held: HeldSources): Pick<NewSource, 'copy'> 
   return args.length === 0 ? {} : { copy: args };
 };
 
-const isCopied = (source: OpenSource, held: HeldSources): boolean => held.keys.has(keyOf(source)) && siteArgs(source, held).length === 0;
+// A site can be chosen by its address before anybody knows its id.
+const isHeld = (source: OpenSource, held: HeldSources): boolean =>
+  held.keys.has(keyOf(source)) || (source.kind === 'site' && source.siteUrl !== undefined && held.siteUrls.has(comparableUrl(source.siteUrl)));
+
+const isCopied = (source: OpenSource, held: HeldSources): boolean => isHeld(source, held) && siteArgs(source, held).length === 0;
 
 // The file as it is true now: a source can be copied, or chosen, after the look that named it.
 export const withoutHeld = (sources: NewSources, held: HeldSources): NewSources => ({ ...sources, new: sources.new.filter((source) => !isCopied(source, held)) });
@@ -56,6 +60,10 @@ const isKnown = (source: SeenSource, before: Pick<NewSources, 'known'>): boolean
 export const isUnseen = (source: SeenSource, before: NewSources, held: HeldSources): boolean =>
   before.answered[scopeOf(source.kind, source.parent)] !== undefined && !isKnown(source, before) && !held.keys.has(keyOf(source));
 
+// If the site of a team or a group that is copied was made after the copy. Its files are news then, and one entry with it.
+export const isSiteLate = (source: OpenSource, before: NewSources, held: HeldSources): boolean =>
+  before.addresses[source.id] === '' && held.keys.has(keyOf(source)) && siteArgs(source, held).length > 0;
+
 type Judged = { readonly news: ReadonlyMap<string, NewSource>; readonly known: ReadonlyArray<SeenSource> };
 
 const isNewParent = (parent: SourceParent | undefined, news: ReadonlyMap<string, NewSource>): boolean =>
@@ -66,7 +74,8 @@ type Verdict = 'entry' | 'known' | 'new' | 'seen';
 
 const verdictOn = (source: OpenSource, isFirst: boolean, isEntry: boolean, before: NewSources, held: HeldSources): Verdict => {
   if (isEntry) return 'entry';
-  if (isFirst || held.keys.has(keyOf(source))) return 'known';
+  if (isSiteLate(source, before, held)) return 'new';
+  if (isFirst || isHeld(source, held)) return 'known';
   return isKnown(source, before) ? 'seen' : 'new';
 };
 
@@ -80,6 +89,7 @@ const judged = (listings: ReadonlyArray<Listing>, before: NewSources, held: Held
     const entry = news.get(key);
     const verdict = verdictOn(source, isFirst, entry !== undefined, before, held);
     if (verdict === 'known') known.set(key, seenOf(source));
+    if (verdict === 'new') known.delete(key);
     if (verdict === 'entry' || verdict === 'new') news.set(key, { firstSeen: news.get(`group:${source.id}`)?.firstSeen ?? at, ...entry, ...source });
   };
   for (const { kind, parent, found } of listings) {
@@ -88,6 +98,20 @@ const judged = (listings: ReadonlyArray<Listing>, before: NewSources, held: Held
   }
   return { news, known: [...known.values()] };
 };
+
+const STORE_KINDS: ReadonlySet<NewKind> = new Set(['channel', 'library', 'notebook']);
+
+// The lists that only a team or a site of the knowledge base has. Taken out and chosen again, the first answer of its list is where the
+// news starts from again: a part that was made in between was there to choose.
+const storeScopes = (held: HeldSources, answered: NewSources['answered']): NewSources['answered'] =>
+  Object.fromEntries(
+    Object.entries(answered).filter(([scope]) => {
+      const kind = [...STORE_KINDS].find((one) => scope.startsWith(`${one}:`));
+      return kind === undefined || held.keys.has(`${kind === 'channel' ? 'team' : 'site'}:${scope.slice(kind.length + 1)}`);
+    })
+  );
+
+const isOutOfStore = ({ kind, parent }: SeenSource, held: HeldSources): boolean => STORE_KINDS.has(kind) && parent !== undefined && !held.keys.has(keyOf(parent));
 
 // An entry whose listing gave an answer without it is gone at the source. So is one whose listing was not asked, because
 // the team, the group or the site above it is gone. When the groups gave no answer, nobody knows that.
@@ -115,7 +139,7 @@ const NAMED_FOR = 30 * 86_400_000;
 export const afterLook = (before: NewSources, look: Look, held: HeldSources): NewSources => {
   const { at, listings, waiting } = look;
   const { news, known } = judged(listings, before, held, at);
-  const present = [...news.values()].filter((entry) => !isGone(entry, listings));
+  const present = [...news.values()].filter((entry) => !isOutOfStore(entry, held) && !isGone(entry, listings));
   const answered = listings.flatMap(({ kind, parent, found }) => (found === undefined ? [] : [[scopeOf(kind, parent), at] as const]));
   const owned = look.ownedSites.filter((site) => !known.some((seen) => keyOf(seen) === keyOf(site)));
   return {
@@ -126,7 +150,7 @@ export const afterLook = (before: NewSources, look: Look, held: HeldSources): Ne
     joined: before.joined.filter(({ firstSeen }) => Date.parse(at) - Date.parse(firstSeen) <= NAMED_FOR),
     waiting,
     known: [...known, ...owned.map(seenOf), ...present.filter((entry) => isCopied(entry, held)).map(seenOf)],
-    answered: { ...before.answered, ...Object.fromEntries(answered) },
+    answered: storeScopes(held, { ...before.answered, ...Object.fromEntries(answered) }),
     addresses: look.addresses,
     failed: [...new Set(listings.flatMap(({ kind, found, isRefused }) => (found === undefined && isRefused !== true ? [kind] : [])))],
   };

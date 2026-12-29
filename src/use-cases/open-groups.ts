@@ -1,6 +1,6 @@
 import { addressKindOf } from '../domain/address-kind.ts';
 import type { NewSources, OpenSource, SeenSource, SourceParent } from '../domain/new-sources.ts';
-import { isUnseen } from '../domain/new-sources-look.ts';
+import { isSiteLate, isUnseen } from '../domain/new-sources-look.ts';
 import type { HeldSources, Listing } from '../domain/new-sources-look.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -28,7 +28,7 @@ export type OpenGroups = {
   readonly listings: ReadonlyArray<Listing>;
   // Every group, as the parent of its plans. Undefined when Graph gave no list of the groups.
   readonly members: ReadonlyArray<SourceParent> | undefined;
-  // The new teams and groups whose site Graph did not say.
+  // The new teams and groups whose site Graph did not say, or that have none at the first question.
   readonly waiting: ReadonlyArray<SeenSource>;
   // True for a group that this look cannot place: it waits, or nobody can say if it is a team.
   readonly isUnplaced: (id: string) => boolean;
@@ -44,12 +44,12 @@ type Asking = { readonly ask: Ask; readonly concurrency: number };
 
 const foundIn = ({ found }: Listing): ReadonlyArray<OpenSource> => found ?? [];
 
-// Asked one time for each group, and kept. The site of one that is not copied yet is asked again in each look, because its
-// address can change before the person says yes.
+// Asked one time for each group that has a site, and kept. A group with no site is asked again in each look, because its site can be made
+// later, and so is one that is not copied yet, because its address can change before the person says yes.
 const addressesOf = async ({ reader, logger }: Deps, { ask, concurrency }: Asking, ids: ReadonlyArray<string>, before: NewSources): Promise<NewSources['addresses']> => {
   const notCopied = new Set(before.new.flatMap(({ id, siteUrl }) => (siteUrl === undefined ? [] : [id])));
   const addresses = new Map(Object.entries(before.addresses));
-  const asked = ids.filter((id) => !addresses.has(id) || notCopied.has(id));
+  const asked = ids.filter((id) => (addresses.get(id) ?? '') === '' || notCopied.has(id));
   await inPool(
     asked,
     concurrency,
@@ -85,7 +85,7 @@ const membersOf = async ({ reader, logger }: Deps, { ask }: Asking): Promise<Mem
   const [teams, groups] = await Promise.all([ask(reader.teams), ask(reader.groups)]);
   const isTeam = new Set(teams?.ok === true ? teams.value.map(({ id }) => id) : []);
   const alone: Listed = groups?.ok === true ? ok(groups.value.filter(({ id }) => !isTeam.has(id))) : groups;
-  const listings = [listingOf(logger, { kind: 'team' }, teams), listingOf(logger, { kind: 'group' }, teams?.ok === false ? err(UNPLACED) : alone)];
+  const listings = [listingOf(logger, { kind: 'team' }, teams), listingOf(logger, { kind: 'group' }, teams?.ok === true ? alone : err(UNPLACED))];
   const kindOf = (id: string): SourceParent['kind'] => (isTeam.has(id) ? 'team' : 'group');
   return { listings, members: groups?.ok === true ? groups.value.map(({ id, name }) => ({ kind: kindOf(id), id, name })) : undefined, hasTeams: teams?.ok === true };
 };
@@ -101,12 +101,15 @@ export const createOpenGroups =
     const isUnread = (id: string): boolean => addresses[id] === undefined;
     // A group from before that gets a team goes in without its site, which was copied or left out then.
     const seenGroups = new Set(before.known.flatMap(({ kind, id }) => (kind === 'group' ? [id] : [])));
-    const waiting = sources.filter((source) => isUnread(source.id) && !seenGroups.has(source.id) && isUnseen(source, before, held));
+    // Microsoft makes the site of a new team some time after the team. So one with no site waits for one more look.
+    const isSiteOpen = (id: string): boolean => isUnread(id) || (addresses[id] === '' && before.addresses[id] === undefined);
+    const waiting = sources.filter((source) => isSiteOpen(source.id) && !seenGroups.has(source.id) && isUnseen(source, before, held));
     const waitingIds = new Set(waiting.map(({ id }) => id));
     // A new team or group goes in with its site, so a person is asked one time for both.
     const withSite = (source: OpenSource): OpenSource => {
-      const siteUrl = seenGroups.has(source.id) ? '' : (addresses[source.id] ?? '');
-      return siteUrl === '' ? source : { ...source, siteUrl };
+      const siteUrl = addresses[source.id] ?? '';
+      const whole = { ...source, siteUrl };
+      return siteUrl === '' || (seenGroups.has(source.id) && !isSiteLate(whole, before, held)) ? source : whole;
     };
     const placed = listings.map(({ found, ...listing }): Listing =>
       found === undefined ? listing : { ...listing, found: found.filter(({ id }) => !waitingIds.has(id)).map(withSite) }
@@ -114,7 +117,7 @@ export const createOpenGroups =
 
     const sites = await sitesAsked;
     const listed = sites?.ok === true ? sites.value : [];
-    const { listing, owned } = sitesOf(listingOf(deps.logger, { kind: 'site' }, sites), listed, addresses, members !== undefined && !ids.some(isUnread));
+    const { listing, owned } = sitesOf(listingOf(deps.logger, { kind: 'site' }, sites), listed, addresses, members !== undefined && waiting.length === 0 && !ids.some(isUnread));
     return {
       listings: [...placed, listing],
       members,

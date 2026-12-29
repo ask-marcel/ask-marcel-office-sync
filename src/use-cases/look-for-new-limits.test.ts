@@ -3,6 +3,8 @@ import { FILE, FIRST, NEW_TEAM, SITE_URL, STORE, afterFirst, createStoreFiles, d
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 
 const GROUPS = Array.from({ length: 200 }, (_, index) => item(`g${index}`));
+// Each with its site, so no new one waits for that.
+const siteUrls = Object.fromEntries(GROUPS.map(({ id }) => [id, `https://contoso.sharepoint.com/sites/${id}`]));
 const plansOf = (ids: ReadonlyArray<{ readonly id: string }>): ReadonlyArray<string> => ids.map(({ id }) => `plans:${id}`);
 
 describe('the end of a look', () => {
@@ -13,7 +15,13 @@ describe('the end of a look', () => {
       waits.push(ms);
       while (calls.filter((call) => call.startsWith('plans:g')).length < 3) await Bun.sleep(1);
     };
-    const { look, calls, logger } = lookWith(await afterFirst(), day(2), openWith({ groups: GROUPS, refused: ['plans:g0'], hanging: plansOf(GROUPS.slice(1)) }), STORE, wait);
+    const { look, calls, logger } = lookWith(
+      await afterFirst(),
+      day(2),
+      openWith({ groups: GROUPS, siteUrls, refused: ['plans:g0'], hanging: plansOf(GROUPS.slice(1)) }),
+      STORE,
+      wait
+    );
     const seen = await look.ask({ concurrency: 2 });
     const sources = seen === undefined ? undefined : await look.keep(seen);
 
@@ -45,7 +53,7 @@ describe('the end of a look', () => {
 
   it('comes after three failures in a row', async () => {
     const files = await afterFirst();
-    const { sources, calls } = await lookAt(files, day(2), openWith({ groups: GROUPS, failing: plansOf(GROUPS) }));
+    const { sources, calls } = await lookAt(files, day(2), openWith({ groups: GROUPS, siteUrls, failing: plansOf(GROUPS) }));
 
     expect(calls.filter((call) => call.startsWith('plans:g')).length).toBeLessThanOrEqual(4);
     expect(sources?.nextLookAt).toBe(day(2, '14:00:00'));
@@ -55,7 +63,7 @@ describe('the end of a look', () => {
     const files = await afterFirst();
     const failing = plansOf(GROUPS.filter((_, index) => index % 2 === 0));
     const refused = plansOf(GROUPS.filter((_, index) => index % 2 === 1));
-    const { sources, calls } = await lookAt(files, day(2), openWith({ groups: GROUPS, failing, refused }));
+    const { sources, calls } = await lookAt(files, day(2), openWith({ groups: GROUPS, siteUrls, failing, refused }));
 
     expect(calls.filter((call) => call.startsWith('plans:g'))).toHaveLength(200);
     expect(sources?.nextLookAt).toBe(day(3));
@@ -66,7 +74,7 @@ describe('the end of a look', () => {
     await lookAt(files, day(1), openWith({ failing: ['libraries:s1', 'notebooks:own', 'notebooks:s1'] }));
     const { calls } = await lookAt(files, day(1, '14:00:00'), FIRST);
 
-    expect(calls.slice(3, 6)).toEqual(['libraries:s1', 'notebooks:own', 'notebooks:s1']);
+    expect(calls.filter((call) => !call.startsWith('address')).slice(3, 6)).toEqual(['libraries:s1', 'notebooks:own', 'notebooks:s1']);
   });
 
   it('with no answer at all keeps what is known, and the next look waits six hours', async () => {
