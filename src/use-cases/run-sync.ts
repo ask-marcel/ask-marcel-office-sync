@@ -216,7 +216,8 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
 
 type Choosing = { readonly input: RunSyncInput; readonly copy: FirstCopy };
 
-// Hands on the choice, once the rest of the list is written down as left out.
+// Hands on the choice, once the rest of the list is written down as left out. A choice of nothing is a wrong id and stops the run, so it
+// decides nothing.
 const leftOutOf = async <T extends { readonly id: string; readonly name: string }>(
   deps: RunSyncDeps,
   { input, copy }: Choosing,
@@ -224,7 +225,7 @@ const leftOutOf = async <T extends { readonly id: string; readonly name: string 
   listed: ReadonlyArray<T>,
   chosen: Result<ReadonlyArray<T>, StepError>
 ): Promise<Result<ReadonlyArray<T>, StepError>> => {
-  if (!chosen.ok) return chosen;
+  if (!chosen.ok || chosen.value.length === 0) return chosen;
   const kept = await copy.change((now) => withoutJoined(now, sourceKey(source), chosen.value));
   if (!kept.ok) return kept;
   if (!input.dryRun)
