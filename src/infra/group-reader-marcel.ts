@@ -18,7 +18,7 @@ import { WITH_QUOTED_PART, addressesOf, linksOf, readString, toAttachment, toByt
 
 const UNIFIED = 'Unified';
 
-const groupOf = (entry: unknown): GroupSummary | undefined => {
+export const groupOf = (entry: unknown): GroupSummary | undefined => {
   const id = readString(entry, 'id');
   const mail = readString(entry, 'mail');
   const types = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>)['groupTypes'] : undefined;
