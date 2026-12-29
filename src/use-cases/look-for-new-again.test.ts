@@ -72,12 +72,24 @@ describe('the site of a team or a group that is copied already', () => {
     const { sources } = await lookAt(files, day(2), open, COPIED);
     expect(sources?.new).toMatchObject([{ id, siteUrl: LATE, firstSeen: day(2), copy: ['--site-url', LATE] }]);
     expect(sources?.known.some((seen) => seen.id === id)).toBe(false);
+    expect(sources?.addresses[id]).toBe(LATE);
     expect(await newOn(files, 3, open, COPIED)).toMatchObject([{ id, firstSeen: day(2), copy: ['--site-url', LATE] }]);
     const whole = {
       ...COPIED,
       sources: [...COPIED.sources, synced('site', 'late', LATE)],
     };
     expect(await newOn(files, 4, open, whole)).toHaveLength(0);
+  });
+});
+
+describe('the late site of a copied team, in a look in which the teams fail', () => {
+  it('is no entry of its own then, and is offered by the next look', async () => {
+    const files = await afterFirst();
+    const url = 'https://contoso.sharepoint.com/sites/late';
+    const open = openWith({ siteUrls: { ...FIRST.siteUrls, t1: url }, sites: [...(FIRST.sites ?? []), site('late', url)] });
+
+    expect(await newOn(files, 2, { ...open, failing: ['teams'] })).toHaveLength(0);
+    expect(await newOn(files, 3, open)).toMatchObject([{ kind: 'team', id: 't1', copy: ['--site-url', url] }]);
   });
 });
 
