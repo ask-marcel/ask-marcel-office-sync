@@ -1,5 +1,7 @@
 # Mail in the copy
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### What a mailbox sync writes
 
 ```
@@ -267,7 +269,7 @@ ends, a line on the screen says how many conversations were missing. If the run 
 If Microsoft 365 refuses a folder, or the list of the folders inside it, the run names that folder as failed, and
 each next run reads it again. A dry run does not make this search.
 
-The day is the day in the zone of the knowledge base (see Time zone). Every
+The day is the day in the zone of the knowledge base (see [Time zone](run.md#time-zone)). Every
 timestamp Graph returns is UTC, so a message received at 16:40Z is the next day in a UTC+8 tenant,
 and the folder name is written once.
 

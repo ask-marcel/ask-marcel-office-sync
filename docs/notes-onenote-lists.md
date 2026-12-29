@@ -1,5 +1,7 @@
 # OneNote and SharePoint lists in the copy
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### What a OneNote sync writes
 
 One file per page, under the notebook's own structure rather than under a day, since a page is a

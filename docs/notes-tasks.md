@@ -1,5 +1,7 @@
 # Tasks in the copy: To Do and Planner
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### What a To Do sync writes
 
 One markdown file per task. ask-marcel-office-sync files each task under the day that it is due, or under `undated/`
@@ -52,7 +54,7 @@ done; a sync that kept only the open tasks would delete a task from `kb/` at the
 being a plan and became a fact.
 
 When you flag a mail, To Do keeps the text of the mail as the notes of the task. ask-marcel-office-sync removes the
-Outlook wrapper from each link in the notes, as it does in mail (see What a mailbox sync writes).
+Outlook wrapper from each link in the notes, as it does in mail (see [What a mailbox sync writes](notes-mail.md#what-a-mailbox-sync-writes)).
 
 An ordinary task says nothing about its importance, so the word only appears where it means
 something. A task with no notes, no steps and nothing linked carries none of those headings rather
@@ -141,7 +143,7 @@ The id of a task stays the same when the task moves to a different bucket.
 Progress is Planner's three words, priority its four bands (`medium` left unsaid, being the
 default), dates are days, and assignees are named through one directory read per person per day. The
 `start` and `due` days are the days that Planner shows. The `completed` day is the day on which the task
-was completed in the zone of the knowledge base (see Time zone). The next update of a knowledge base that
+was completed in the zone of the knowledge base (see [Time zone](run.md#time-zone)). The next update of a knowledge base that
 holds a wrong day corrects the note.
 Labels are named from the plan's details, read once a plan per run, on the page and in the board's
 last column; a label nobody named is a colour in Planner and is left out rather than shown as
@@ -157,7 +159,7 @@ The plans offered are the ones Graph lists for you and those of every group you 
 call per group through `list-group-planner-plans`. On the tenant this was built against your own
 listing answers nothing and the groups hold the plans, so the group route is the one that fills
 the picker. Both commands arrived in `ask-marcel-office-cli` 2.8.0
-([docs/request-group-planner-plans.md](docs/request-group-planner-plans.md)). `--plan <id>` reaches
+([docs/request-group-planner-plans.md](request-group-planner-plans.md)). `--plan <id>` reaches
 one plan without the picker, the id being what the address bar shows.
 
 Tasks have no delta, so every run lists the buckets and the tasks again. A task is rewritten when it or its details

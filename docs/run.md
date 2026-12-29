@@ -1,5 +1,7 @@
 # Run it, and keep it up to date
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ## Run
 
 ```bash
@@ -33,7 +35,7 @@ A subsite that Microsoft 365 refuses is not named when its parent site is in the
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
 also takes your mailbox, your calendar and your Teams chats, after the
 numbered sources. It does not take the people directory, because that costs one call for each person:
-press `p` for it (see What a people sync writes). Taking
+press `p` for it (see [What a people sync writes](notes-calendar-people.md#what-a-people-sync-writes)). Taking
 more than one site takes every library in each without asking, since the point of choosing them
 together is not being asked once per site. Each site is summarised as it finishes.
 
@@ -56,7 +58,7 @@ the only source that you chose stops the run. A team, a group, a list, a noteboo
 under the name that you gave stops it too, before any source is copied: give the same command again with the right name.
 
 To refresh everything already synced, without being asked anything. Only the people directory is left
-out until you name it (see What a people sync writes):
+out until you name it (see [What a people sync writes](notes-calendar-people.md#what-a-people-sync-writes)):
 
 ```bash
 ask-marcel-office-sync update
@@ -89,7 +91,7 @@ anything. If Microsoft 365 refuses one source, library, channel or list, the oth
 prints `the first copy is not complete: ` with the names, and ends with exit code 3. An update of some kinds only does
 this too, for example `update --only mailbox` while a team is missing. Only an expired sign-in or a full
 disk stops the run, or a refusal of the only source that you chose. The form of the file, and what happens with
-a source that you have no access to, are in [docs/chosen-sources-file.md](docs/chosen-sources-file.md).
+a source that you have no access to, are in [docs/chosen-sources-file.md](chosen-sources-file.md).
 
 Only one ask-marcel-office-sync process at a time writes to one knowledge base. Each run that writes (`update`, a
 named run, a sync from the picker, `get`, `prune`) makes the file `kb/.sync.lock` at its start. The file
@@ -158,7 +160,7 @@ Loop workspace and a OneDrive), `mailbox`, `group`, `todo`, `team`, `people`, `c
 `lists`, `plan` and `chats`. A kind that the knowledge base does not hold is passed over with no
 message. Such an update is not a full update: it writes only `last_run`, as a named run does, and
 never moves `at`. An update takes the people directory only when you name it, with `--only people` or
-with `--people` (see What a people sync writes). `--skip people` stays valid. With `--max-age` it does nothing when the last **full** update is recent. It runs
+with `--people` (see [What a people sync writes](notes-calendar-people.md#what-a-people-sync-writes)). `--skip people` stays valid. With `--max-age` it does nothing when the last **full** update is recent. It runs
 each time when the last full update is older, also when the last update of the same kinds is recent.
 
 ### What changed in each run
@@ -181,7 +183,7 @@ folders that are more than 7 days old at the end of each run. `--keep-runs <days
 number. The mailbox, the group inboxes, the Teams channels, the Teams chats, the calendar, the To Do
 lists, the Planner plans, the files of the libraries (SharePoint sites, OneDrive, Loop workspaces),
 the pages of the OneNote notebooks, the SharePoint lists and the people directory give rows. The
-fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
+fields, their values and the rule of the stamp are in [docs/change-file.md](change-file.md).
 
 Each run that could not get one item or more also writes `kb/_runs/<stamp>/problems.jsonl`, in
 the same folder: one JSON line for each item that failed, that failed 3 times, or that you cannot
@@ -198,7 +200,7 @@ problems: /data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl
 A run with no problem and a dry run write no file and print no line. A run that stops writes the
 problems of the sources that ran before it stopped. The same `--keep-runs` rule deletes the file.
 The text of the `_sync-report.md` files stays the same. The fields and their values are in
-[docs/problems-file.md](docs/problems-file.md).
+[docs/problems-file.md](problems-file.md).
 
 Each run also prints how long each source took, one line for each source, before the `changes:` line:
 
@@ -312,15 +314,15 @@ libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes 
 | `--team <name>` | Sync every channel of one Team without the picker, by its name or its id |
 | `--notebook <name>` | Sync one OneNote notebook without the picker, by its name or its id |
 | `--lists <site>` | Sync the lists of one SharePoint site without the picker, by its name, its id or its address |
-| `--lists all` | Sync the lists of every SharePoint site without the picker. Loop workspaces and your OneDrive are not included (see What a SharePoint lists sync writes) |
+| `--lists all` | Sync the lists of every SharePoint site without the picker. Loop workspaces and your OneDrive are not included (see [What a SharePoint lists sync writes](notes-onenote-lists.md#what-a-sharepoint-lists-sync-writes)) |
 | `--plan <title>` | Sync one Planner plan without the picker, by its title among the plans listed or by its id |
-| `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. ask-marcel-office-sync keeps the chat for `update` (see What a Teams chats sync writes) |
+| `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. ask-marcel-office-sync keeps the chat for `update` (see [What a Teams chats sync writes](notes-teams.md#what-a-teams-chats-sync-writes)) |
 | `--sites all` | Sync every SharePoint site with all its libraries, without the picker. Loop workspaces and your OneDrive are not included |
 | `--loop all` | Sync every Loop workspace without the picker |
 | `--onedrive` | Sync your OneDrive without the picker |
 | `--teams all` | Sync every Team with all its channels, without the picker |
 | `--groups all` | Sync every group inbox without the picker |
-| `--todo-lists all` | Sync every To Do list without the picker, and keep the choice: each later `update` also takes the lists made since (see What a To Do sync writes) |
+| `--todo-lists all` | Sync every To Do list without the picker, and keep the choice: each later `update` also takes the lists made since (see [What a To Do sync writes](notes-tasks.md#what-a-to-do-sync-writes)) |
 | `--notebooks all` | Sync every OneNote notebook without the picker |
 | `--plans all` | Sync every Planner plan without the picker |
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
@@ -328,19 +330,19 @@ libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes 
 | `--only <kinds>` | Only with `update`: sync only these kinds of source, with commas, for example `mailbox,chats,team` |
 | `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `lists,plan` |
 | `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
-| `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
+| `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see [Prune old notes](prune.md#prune-old-notes)) |
 | `--delete-unknown` | With `prune`: delete in this one run also the old notes of which no record says whether you wrote in them. Your words in such a note are gone. Never kept |
 | `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
 | `--prune-skip <kinds>` | Leave these kinds of source out of the prune, with commas, for example `site,notebook`. Kept with the number |
 | `--prune-keep-folder <name>` | Keep the threads of this mail folder; repeat for more folders. Kept with the number |
 | `--prune-keep-list <file>` | Keep each unit of this file, one `<source_kind> <source> <key>` on each line. Read at each prune |
-| `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see How far back) |
-| `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see A window that moves) |
+| `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see [How far back](how-far-back.md#how-far-back)) |
+| `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see [A window that moves](how-far-back.md#a-window-that-moves)) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
 | `--dry-run` | Report what would be done and write nothing |
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
 | `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
-| `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). ask-marcel-office-sync tries the file again on the next run (see Time limit of a conversion) |
+| `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). ask-marcel-office-sync tries the file again on the next run (see [Time limit of a conversion](kb-folder.md#time-limit-of-a-conversion)) |
 | `--refresh` | List the sites afresh instead of drawing the picker from the ones last seen |
 | `--timezone <zone>` | IANA zone of the knowledge base, for example `Asia/Shanghai`. ask-marcel-office-sync keeps it for all later runs (see Time zone). Default: the kept zone, or the zone of this machine |
 

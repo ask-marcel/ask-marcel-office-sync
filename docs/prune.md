@@ -1,5 +1,7 @@
 # Delete old notes
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### Prune old notes
 
 A knowledge base that gets a sync each hour grows with no limit. A prune deletes the notes that
@@ -97,7 +99,7 @@ A file of a library stays while a unit that stays links to it. The dry run gives
 units of a kind that `--prune-skip` leaves out all stay, so each of their links keeps its file.
 
 **What you wrote yourself.** Before a prune deletes an old unit, it looks at each file of it. The short code of the last text in
-`.note-texts.json` says whether the file is still as ask-marcel-office-sync wrote it (see What lands in `kb/`).
+`.note-texts.json` says whether the file is still as ask-marcel-office-sync wrote it (see [What lands in `kb/`](kb-folder.md#what-lands-in-kb)).
 
 | The file | What the prune does |
 |---|---|
