@@ -165,7 +165,7 @@ each time when the last full update is older, also when the last update of the s
 
 ### New sources that are not copied
 
-`update` copies only the sources that `kb/` holds. After the copy, one time in 24 hours, it also looks
+`update` copies only the sources that `kb/` holds. After the copy, as a rule one time in 24 hours, it also looks
 at what is new for you in Microsoft 365: a team, a group inbox, a site, a plan and a
 notebook. **It copies nothing of them.** It names them:
 
@@ -176,7 +176,8 @@ notebook. **It copies nothing of them.** It names them:
   its site are one line. A new team whose site is not known yet is named as waiting.
 
 A new channel of a team that you copy, and a new library of a site that you copy, come in by themselves with the next
-update. The report names them one time, in the section `## New in what you copy`. What you left out stays out.
+update. The report names them one time, in the section `## New in what you copy`. What you left out stays out,
+also when it was made after the last look.
 
 The first look calls nothing new, because you left out some sources on purpose. The report then gives
 only the number of sources that are not copied, until the next look. A source leaves the list when you chose it, when
@@ -186,7 +187,8 @@ An update with `--only` or `--skip`, a dry run, a named run and a run that stops
 Microsoft 365 refuses keeps its earlier answer, and does not change the exit code.
 
 While Microsoft 365 answers, another run can start: the look holds `kb/` only to write. It ends after 3 minutes
-at most, also when Microsoft 365 does not answer, and the next one is then 6 hours later.
+at most, also when Microsoft 365 does not answer, and the next one is then 6 hours later. When another run holds `kb/` at the end
+of the look, the update waits for it up to 50 seconds.
 
 The sites come from the search index of Microsoft 365, so a new site that is open to everybody in the company is
 named too. The look does not find the site of a private channel, a Loop workspace or a SharePoint list.
