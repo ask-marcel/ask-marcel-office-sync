@@ -26,6 +26,8 @@ kb/
                                     the prune number, if any (see Prune old notes), and the choice of every
                                     To Do list, if made
   .chosen-sources.json            what you chose and is not in the copy yet (see Run)
+  .new-sources.json               what is new for you in Microsoft 365 and is not copied, one look in 24 hours (see
+                                  [Run](run.md#new-sources-that-are-not-copied))
   .reread-sources.json            the sources whose record was damaged and that are not read whole again yet
                                     (see A record that cannot be read, or is damaged); only when there was one
   .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
