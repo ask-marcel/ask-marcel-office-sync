@@ -135,3 +135,106 @@ reads only `at`. Thus a named run does not make a later update skip the other so
 
 When the last run copied notes because somebody may have written in them, the file has one more field, with the number of these
 notes and the folders of their copies:
+
+```json
+"changed_notes": { "count": 2, "folders": ["_archive/2026-12-27"] }
+```
+
+The field is of the run in `last_run`, and it is not there when there was no such note. It counts each note that was not as the run
+before had recorded it, and each note that a repair wrote again and copied before. It also counts such a note of an earlier run
+that did not name it, for example because the disk refused the last save of its source. It does not count the pages of the
+whole copy, such as `kb/_sync-report.md`, and not the notes that were copied because no record knows them, as in the first
+update from an older version.
+
+To update some of the sources more often than the others, name their kinds:
+
+```bash
+ask-marcel-office-sync update --only mailbox,chats,team
+ask-marcel-office-sync update --skip lists,plan
+```
+
+`--only` syncs only these kinds, and `--skip` leaves these kinds out. The kinds are `site` (also a
+Loop workspace and a OneDrive), `mailbox`, `group`, `todo`, `team`, `people`, `calendar`, `notebook`,
+`lists`, `plan` and `chats`. A kind that the knowledge base does not hold is passed over with no
+message. Such an update is not a full update: it writes only `last_run`, as a named run does, and
+never moves `at`. An update takes the people directory only when you name it, with `--only people` or
+with `--people` (see What a people sync writes). `--skip people` stays valid. With `--max-age` it does nothing when the last **full** update is recent. It runs
+each time when the last full update is older, also when the last update of the same kinds is recent.
+
+### What changed in each run
+
+Each run that changes one item or more writes `kb/_runs/<stamp>/changes.jsonl`: one JSON line for
+each item that the run added, changed, moved or removed. `<stamp>` is the start time of the run in
+UTC with each `:` changed to `-`, for example `2026-11-17T09-00-02.123Z`, so the folders sort by
+time. After the file, ask-marcel-office-sync prints its path on stdout on a line of its own:
+
+```text
+changes: /data/kb/_runs/2026-11-17T09-00-02.123Z/changes.jsonl
+```
+
+ask-marcel-office-sync writes each row before it saves the state of the item. Thus a run that stops, or that you
+kill, keeps the rows of what it wrote, and the next run can give a row again. A run got to the end
+if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
+
+A run with no change and a dry run write no file and print no line. ask-marcel-office-sync deletes the `_runs/`
+folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
+number. The mailbox, the group inboxes, the Teams channels, the Teams chats, the calendar, the To Do
+lists, the Planner plans, the files of the libraries (SharePoint sites, OneDrive, Loop workspaces),
+the pages of the OneNote notebooks, the SharePoint lists and the people directory give rows. The
+fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
+
+Each run that could not get one item or more also writes `kb/_runs/<stamp>/problems.jsonl`, in
+the same folder: one JSON line for each item that failed, that failed 3 times, or that you cannot
+open at the source (`no-access`). The line of a file from a Teams chat or a mail gives the id of
+the message and the link of the file. The line of a full Teams chat or channel gives its id, because
+two chats can have the same name. Thus a program can list the files that you
+cannot open, and you can ask their owners for access. After the `changes:` line, ask-marcel-office-sync prints the
+path of the file on a line of its own:
+
+```text
+problems: /data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl
+```
+
+A run with no problem and a dry run write no file and print no line. A run that stops writes the
+problems of the sources that ran before it stopped. The same `--keep-runs` rule deletes the file.
+The text of the `_sync-report.md` files stays the same. The fields and their values are in
+[docs/problems-file.md](docs/problems-file.md).
+
+Each run also prints how long each source took, one line for each source, before the `changes:` line:
+
+```text
+seconds: 74.3 mailbox Mailbox
+seconds: 12.0 people People
+```
+
+A line gives the seconds, the kind of source and its name. A source that failed has no name on its
+line. A source that fails before its sync starts, for example a team whose channels ask-marcel-office-sync cannot
+list, gets no line. The time to list the sources before the first one is in no line.
+A run that read all Planner tasks for the day gives one more line after these, which starts with `cards:` (see What a
+Planner sync writes).
+
+While a run goes on, it prints a line for each start of a source, for each wait of more than ten seconds, for the
+first wait of a source that is too long to make, and for each source that had to stop. A source that works for long
+gives a line each five minutes, with how much of what it counts now is done. Each line gives the time, in UTC, and
+the kind of source. It gives no name, no address and no content, so a log shows where a long run stands:
+
+```text
+start: 2026-11-17T09:00:04.512Z chats
+wait: 2026-11-17T09:01:10.007Z chats 60 s, Microsoft is busy or does not answer
+still: 2026-11-17T09:05:04.530Z chats 214/6900
+busy: 2026-11-17T09:12:03.418Z chats, Microsoft asks for a wait of 3600 s, too long for this run
+stop: 2026-11-17T09:12:41.930Z chats, Microsoft was busy or silent for too long
+```
+
+
+The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
+Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
+To do this, the calendar reads each event of `kb/Calendar/` one time.
+
+The mailbox gives a row for each thread that changed: a new or removed message, a flag, a category,
+an importance, a read, or an edited draft. It also gives a row for each mail that moved to a
+different folder, with the `Message-ID` of the mail as its key. `ask-marcel-office-sync get "<key>"` writes the
+thread of that mail. A group inbox gives the same thread rows, with the id of the group, and with no
+folder. The Teams chats give a row for each note of a chat and a day: a new message, an edited
+message, or a deleted message. A Teams channel gives a row for each post: a new reply, an edited
+message, a deleted reply, or a deleted post.
