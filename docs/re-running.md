@@ -11,17 +11,6 @@ converts a file that you rename or move in SharePoint again at its new path. The
 that file, the files of a deleted file and the earlier version of an edited file go to
 `kb/_archive/<day of the run>/`.
 
-**What a stopped run can leave.** Two things can go wrong when a run is stopped by force, or when the disk refuses a write, for
-example because another program holds the file open. No later run repairs or names them:
-
-- A note, or a file beside it, can stay although no item has it any more. This is so when the item is deleted, or gets another name,
-  before the next run that works. Delete such a file by hand.
-- A note can be missing. The run had moved the old one to `_archive/` to make room for the next one, and then the item was again as it
-  was before. No run writes the note again until the item changes. You find it in `_archive/<day of the run>/`: move it back by hand.
-
-This concerns the mailbox, the calendar, the people directory, chats, group inboxes, To Do, Teams channels, notebooks, lists and
-Planner. A library of a site, a OneDrive and a Loop workspace save their list of work first, so the next run goes on with it.
-
 If no source records a file and ask-marcel-office-sync cannot move it to `_archive/`, ask-marcel-office-sync writes its path and the
 cause in `kb/.sync-aside.json`. For example, a program on Windows can hold the file of an item open
 after you delete the item at the source. ask-marcel-office-sync also records a checksum of the text in the file. At
@@ -86,6 +75,40 @@ a run stops during a write, a file with a name that ends in `.~` and six charact
 the file. It can also lie in `_archive/`, with no file beside it. It can hold the
 text of a mail. You can delete this file, and a prune deletes it when its last write was before
 yesterday (see Prune old notes).
+
+A run that is stopped by force can leave a note that no record names. So can a run in which the disk refused a note, for example
+because the file was open: the files beside that note are there already. When the item is deleted, or gets another name, before
+the next run, no run writes over what was left. So ask-marcel-office-sync writes one line into
+`kb/.new-notes.jsonl` before it makes a new note: its path, a short code of its text, the day, and its source. The next run
+that gets everything of the source looks at these lines, also when the source has another name since. A note that no record
+names, and that still has exactly the text of the tool, goes to `_archive/`. A note in which somebody may have written stays
+where it is. The screen names both one time. No change file tells such a move as a deleted item.
+
+The line waits while the source is not read completely, or has nothing to save. That is so when:
+
+- Microsoft refuses a part of the source, or an item of it waits for a next try;
+- a list ends before its end, also the list of chats when the run does not name that again;
+- the list of the threads of a group, or the lists of the members of all teams, name nothing;
+- the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again;
+- a run of the chats or of a group inbox finds nothing new.
+
+A run that is stopped can also have moved an old note to `_archive/`, to make room for the next one. When the item is then again
+as it was, for example under its old name, no run would write the note again. So ask-marcel-office-sync writes a line before such a
+move too. The next run of the source puts the file back when the record still names exactly this file and nothing is in its place, and
+the screen says so. A run that was not stopped never does that. This asks Microsoft nothing. A note that you delete or move by hand has no such line: it stays away until its item
+changes, as before. A note that a prune deleted does not come back either.
+
+After 60 days a line goes, and the note stays where it is: delete a left one by hand. In these cases a note or a file can stay too:
+
+- A file beside a note, such as an attachment, stays while its note stays or is in use.
+- When a run was stopped two times at the same note, its attachment can stay. The screen names it.
+- A file that no record names, or whose name differs from another one only in capitals, does not come back from `_archive/`.
+- When the disk refuses the record of a source after such a move, the note does not come back by itself: look in `_archive/`.
+- A note whose name differs from one in use only in capitals stays, and no line names it.
+- When a channel of a team gets another name before its first record was saved, its note stays.
+- Version 0.6.0 and the versions before it wrote no such line, so what they left, or moved to `_archive/`, is not found.
+
+A library of a site, a OneDrive and a Loop workspace need no line: they save their list of work first.
 
 ### A list that Microsoft gives in part
 

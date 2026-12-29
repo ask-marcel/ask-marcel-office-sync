@@ -48,7 +48,7 @@ When a channel is read whole and a post of the copy is not in it, ask-marcel-off
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
 If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
-If a run was stopped by force, or the disk refused a write, a file can be left or be missing: see [Re-running](re-running.md#re-running).
+If a run was stopped by force, or the disk refused a note, and a file was left that no item has any more, see [Re-running](re-running.md#re-running).
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
