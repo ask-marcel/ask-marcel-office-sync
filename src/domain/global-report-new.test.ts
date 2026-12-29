@@ -48,7 +48,7 @@ describe('the new sources in the report of a run', () => {
     expect(report.split('## New, not copied\n')[1]?.split('\n## ')[0]).toBe(
       [
         '',
-        'You can open these since the first look for new sources, and nothing of them is copied.',
+        'You can open these since the first look for new sources, and they are not copied.',
         '',
         '- Team: My team, with its site',
         '- Group inbox: My group',
@@ -64,6 +64,13 @@ describe('the new sources in the report of a run', () => {
         '',
       ].join('\n')
     );
+  });
+
+  it('says of a team that is copied that only its site is not', () => {
+    const siteUrl = 'https://contoso.sharepoint.com/sites/fair';
+    const half: NewSource = { kind: 'team', id: 't1', name: 'Sales', siteUrl, firstSeen: '', copy: ['--site-url', siteUrl] };
+
+    expect(renderGlobalReport({ ...RUN, newSources: { ...FAIR, new: [half] } })).toContain('\n- Team: Sales, only its site is not copied\n');
   });
 
   it('gives only the number after the first look, and no number when everything is copied', () => {

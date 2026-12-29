@@ -126,8 +126,11 @@ describe('a listing that fails', () => {
     expect(logger.calls).toEqual([unlisted('notebook', 'permanent')]);
   });
 
-  it('a new team that has no site is named without one', async () => {
-    expect(await newOn(await afterFirst(), 2, { ...NEW_TEAM, siteUrls: FIRST.siteUrls })).toEqual([{ ...item('t3'), kind: 'team', firstSeen: day(2), copy: ['--team', 't3'] }]);
+  it('a new team that still has no site one look later is named without one', async () => {
+    const files = await afterFirst();
+    await lookAt(files, day(2), { ...NEW_TEAM, siteUrls: FIRST.siteUrls });
+
+    expect(await newOn(files, 3, { ...NEW_TEAM, siteUrls: FIRST.siteUrls })).toEqual([{ ...item('t3'), kind: 'team', firstSeen: day(3), copy: ['--team', 't3'] }]);
   });
 });
 

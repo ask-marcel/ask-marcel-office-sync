@@ -109,7 +109,7 @@ describe('the look for new sources at the end of an update', () => {
 
     expect([...files.written.keys()].filter((path) => !before.has(path) && !path.startsWith('kb/_runs/'))).toEqual(['kb/.chosen-sources.json']);
     expect(await nextReport(files, DAY_2_LATER)).toContain(
-      '\n## New in what you copy\n\nNew since the last look in a team or a site that you copy. An update copies them too.\n\n- Channel: Planning (Contoso)\n\n## New, not copied\n\nYou can open these since the first look for new sources, and nothing of them is copied.\n\n- Team: Budget, with its site\n'
+      '\n## New in what you copy\n\nNew since the last look in a team or a site that you copy. An update copies them too.\n\n- Channel: Planning (Contoso)\n\n## New, not copied\n\nYou can open these since the first look for new sources, and they are not copied.\n\n- Team: Budget, with its site\n'
     );
     expect(shown.filter((line) => line.startsWith('new sources:'))).toEqual(['new sources: 1']);
 
