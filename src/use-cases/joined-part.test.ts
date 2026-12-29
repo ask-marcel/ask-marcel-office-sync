@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { parseChosen, withSource } from '../domain/chosen-sources.ts';
+import { parseChosen, withoutJoined, withSource } from '../domain/chosen-sources.ts';
 import type { Chosen, ChosenSource } from '../domain/chosen-sources.ts';
 import { ok } from '../domain/result.ts';
 import type { SourceRun } from './sync-site.ts';
@@ -53,6 +53,25 @@ describe('a channel that came in by itself', () => {
     await copy.change((now) => withSource(now, { ...JOINED, parts: [PART] }));
 
     expect(copy.missing()).toEqual(['Contoso (Planning)']);
+  });
+
+  it('goes when the person takes other parts of the source, and what he chose before stays', () => {
+    const chosen = { id: 'c4', name: 'Deals' };
+    const taken = { id: 'c5', name: 'Fairs', joined: true as const };
+    const now = {
+      sources: [
+        { ...JOINED, parts: [{ ...PART, joined: true as const }, chosen, taken] },
+        { ...JOINED, id: 't2' },
+      ],
+      asked: [],
+    };
+
+    expect(withoutJoined(now, 't1', [taken]).sources).toEqual([
+      { ...JOINED, parts: [chosen, taken] },
+      { ...JOINED, id: 't2' },
+    ]);
+    const whole: Chosen = { sources: [{ kind: 'team', id: 't1', name: 'Contoso' }], asked: [] };
+    expect(withoutJoined(whole, 't1', [])).toEqual(whole);
   });
 
   it('is read from the file only in the form that is written', () => {

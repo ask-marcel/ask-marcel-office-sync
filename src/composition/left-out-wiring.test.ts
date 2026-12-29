@@ -54,7 +54,9 @@ const storeFiles = (more: Parameters<typeof createFilesFake>[0] = {}): FilesFake
     ...more,
   });
 
-const runOn = async (files: FilesFake, now: string, count: number, asked: Partial<UpdateInput> = {}, answers: ReadonlyArray<string> = []): Promise<LoggerFake> => {
+type Ran = { readonly logger: LoggerFake; readonly failed: ReadonlyArray<string> };
+
+const runOn = async (files: FilesFake, now: string, count: number, asked: Partial<UpdateInput> = {}, answers: ReadonlyArray<string> = []): Promise<Ran> => {
   const [channels, drives, logger] = [CHANNELS.slice(0, count), LIBRARIES.slice(0, count), createLoggerFake()];
   const { runSync, tellNew } = buildDeps(
     readConfig({
@@ -92,12 +94,13 @@ const runOn = async (files: FilesFake, now: string, count: number, asked: Partia
     dryRun: false,
     ...asked,
   };
+  const ran = await runSync(input);
   await tellNew({
     input,
-    ran: await runSync(input),
+    ran,
     hold: async (_, work) => ok(await work()),
   });
-  return logger;
+  return { logger, failed: ran.ok ? ran.value.flatMap(({ notes }) => notes.failed.map(({ path }) => path)) : ['the run stopped'] };
 };
 
 const joinedIn = (files: FilesFake): ReadonlyArray<string> => JSON.parse(files.written.get(FILE) ?? '{}').joined.map(({ id }: { id: string }) => id);
@@ -168,12 +171,52 @@ describe('a part that was made after the last look, and that the person did not 
       texts: Object.fromEntries(first.written),
       failWritesMatching: FILE,
     });
-    const logger = await runOn(files, BETWEEN, 2, SITE_NAMED[0]);
+    const { logger } = await runOn(files, BETWEEN, 2, SITE_NAMED[0]);
 
     expect(logger.calls).toContainEqual({
       level: 'warn',
       event: 'new-sources.left-out-unwritten',
       meta: { cause: 'write-failed' },
     });
+  });
+});
+
+const partsIn = (files: FilesFake): ReadonlyArray<ReadonlyArray<string>> => {
+  const stateOf = (folder: string): Record<string, object> => JSON.parse(files.written.get(`kb/${folder}/.sync-state.json`) ?? '{}');
+  return [Object.keys(stateOf('Teams/Contoso')['channels'] ?? {}), Object.keys(stateOf('SharePoint sites/Fair')['drives'] ?? {})];
+};
+
+describe('a part that joined, and that the person leaves out before it is copied', () => {
+  it.each([
+    ['a channel, in the picker', TEAM_PICKED, 'd2', [['c1'], ['d1', 'd2']]],
+    ['a library, on the command line', SITE_NAMED, 'c2', [['c1', 'c2'], ['d1']]],
+  ])('stays out, and each run is complete: %s', async (_, [asked, answers], other, copied) => {
+    const files = storeFiles();
+    await runOn(files, DAY_1, 1);
+    await runOn(files, DAY_2, 2);
+    expect(joinedIn(files)).toEqual(['c2', 'd2']);
+
+    const failed = [
+      await runOn(files, '2026-12-02T09:00:00Z', 2, asked, answers),
+      await runOn(files, '2026-12-02T09:30:00Z', 2, { scope: { only: ['plan'] } }),
+      await runOn(files, '2026-12-02T10:00:00Z', 2),
+    ].map((ran) => ran.failed);
+
+    expect(failed).toEqual([[], [], []]);
+    expect(joinedIn(files)).toEqual([other]);
+    expect(partsIn(files)).toEqual(copied);
+  });
+
+  it('comes in after a dry run that left it out', async () => {
+    const files = storeFiles();
+    await runOn(files, DAY_1, 1);
+    await runOn(files, DAY_2, 2);
+    expect((await runOn(files, '2026-12-02T09:00:00Z', 2, { ...SITE_NAMED[0], dryRun: true })).failed).toHaveLength(0);
+    await runOn(files, '2026-12-02T10:00:00Z', 2);
+
+    expect(partsIn(files)).toEqual([
+      ['c1', 'c2'],
+      ['d1', 'd2'],
+    ]);
   });
 });
