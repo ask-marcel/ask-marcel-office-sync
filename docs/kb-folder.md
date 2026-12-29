@@ -300,3 +300,137 @@ with surely has the same description, the note says so and does not give it agai
 inside the invitation is named, and its content is not in the note. A task of a calendar file is
 there too, with its days and its status. What goes is the block of daylight-saving rules, the
 reminders, the journal entries (`VJOURNAL`) and the vendor properties.
+
+### Pictures and scanned PDF files
+
+ask-marcel-office-sync does not read the text of a picture. It keeps each picture and each scanned PDF as a file, and
+the markdown has a link to the file. An agent that can read pictures opens the file from the link.
+ask-marcel-office-sync needs no Python.
+
+Older versions had the options `--ocr`, `--no-ocr` and `--ocr-lang`. These options are now
+unknown options: a run that gives one of them stops with exit code 2. Remove them from your scripts.
+
+A knowledge base that an older version wrote with `--ocr` can have OCR data. ask-marcel-office-sync does not read
+this data and does not delete it:
+
+- The folder `kb/_meta/ocr` holds the text that OCR read. You can delete it.
+- A note can have OCR text below a picture, and a markdown companion can have a line `ocr: ...`. The
+  text and the line stay until ask-marcel-office-sync writes that note again, for example when its source changes.
+- A state file that an older version wrote still loads. The pictures that OCR read are not fetched again.
+
+A Word document in a library keeps its pictures in the text. ask-marcel-office-sync writes each picture to a
+`<name>.media/` folder adjacent to the markdown, and the text has a link to the file. The names show
+the sequence in the text: `image-01.png`, `image-02.jpeg`. A picture that the document shows more
+than one time is one file.
+
+An Excel workbook does not give the position of its pictures. Thus ask-marcel-office-sync gets the pictures of a
+workbook as a different step, and writes them in the section `## Images` at the end of the markdown.
+Each entry is a link to its picture. A Word document that is attached to a message
+also gets the section `## Images`. The converter of an attachment cannot put the pictures in the
+text. The head of a thread does not show these pictures, because the markdown of the document has a
+link to each picture.
+
+Version 0.3.0 left out the pictures of some workbooks and scanned PDFs of mails, group inbox posts and chats. The
+first `update` of a later version gets them one time from the files on your disk, with no call to Microsoft 365. A run
+that stops goes on from where it was. A file larger than 20 MB is left, because its pictures can use more than half a
+gigabyte of memory: the report names it. To get its pictures, copy the file out of the export folder and give the
+path of the copy: `ask-marcel-office-sync get "<path of the copy>"`. The result goes in `kb/Picked/Local/`.
+
+Version 0.3.0 also left out a part of some files: the table of a CSV file with more than 50,000 cells, and the quoted
+earlier mails in a mail that is a file (`.eml` or `.msg`). The first `update` of a later version repairs the files that
+you have already, one time. It asks Microsoft 365 again for the CSV files and the saved mails of a library, of a mail,
+of a post, of a meeting and of a chat. A mail that was in a zip, or in another saved mail, is read from the zip or the
+mail on your disk, with no call. A line on the screen says how many files were repaired. A run that stops goes on in the
+next one. A file that is gone at the source keeps its old note. Each saved mail (`.eml`), but not one of a meeting, is
+asked for one more time, since 0.3.0 lost the text files that it carried (`.csv`, `.txt`, `.html`) and the note does not
+show that. One that is written in HTML only had its raw HTML in the note. A large CSV file in a zip or in a saved mail
+is on your disk in full, so its note only says it in plain words: open the file itself. The empty note of a zip in a
+saved mail gets the text of the files in the zip, from your disk. A large CSV file of a meeting now comes beside its note,
+as one of a mail does, and the report names it one time.
+
+Up to version 0.4.0 a CSV file with `;` or a tab between its cells was cut at its commas, so the numbers in its note can be wrong. The first
+`update` finds such a note by the signs in its cells and reads the file again, one time. A table in a zip or in a saved mail is
+made again from your disk. A file that cannot be read keeps its old note, and the screen names it one time.
+
+Version 0.3.0 read each CSV and HTML file as UTF-8. A file in Windows-1252 or UTF-16 has wrong letters in its note then:
+`�` in place of an accent, or gaps between the letters. The same first `update` asks for these files again, one time,
+wherever they came from, and also for a text or an XML file of a library that version 0.3.0 could not read. A text or an
+XML file of a meeting that 0.3.0 could not read is not asked for again: open it in the meeting. A note that has such
+signs after that too is not asked for again.
+
+These repairs write a note again although nothing changed at the source. Version 0.3.0 did not keep what it had written
+last, so ask-marcel-office-sync cannot be sure that a note is still as it was. So each old note that a repair writes over
+is first copied to `_archive/`, under the day of the run, also when you wrote nothing into it. This is for all of them:
+large tables, quoted mails, saved mails, wrong letters, refused texts, a wrong day of a Planner task, and a Planner card
+that shows a person by an id. It does not matter where your words are: in the text, in the head of the note, in its title
+or inside a tag of a web page. Lines that you added below the end of the text also go to the end of the new note, when
+they cannot be taken for a line of the file. They do not stay there for good: the next time that the note is written, for
+example because its source changed, they are gone from the note. The copy stays in `_archive/` until a prune deletes that
+day of the archive. All other words are only in the copy: take them from there. The report and the screen say how many
+notes were copied, and where. The old note of a chat day always goes to `_archive/` when the day changes, as before.
+
+When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
+its later tries keep your words in the same way.
+
+A run that is stopped, or whose record the disk refuses, can leave a note that no record names. When you write into such
+a note, the next run copies it to `_archive/` before it writes it over, in every source.
+
+An ordinary `update` keeps your words too. When something changes at Microsoft 365, ask-marcel-office-sync writes the
+note again with the new text. If you wrote in the old note, a copy of it first goes to `_archive/`, under the day of the
+run. This holds for every note and for the pages that ask-marcel-office-sync draws, such as `_index.md` and `_board.md`.
+The new note does not have your words: take them from the copy, or keep your remarks in a file of your own. The report
+and the screen say how many notes were copied, and where.
+
+To see that you wrote in a note, ask-marcel-office-sync keeps a short code of the last text of each note in
+`.note-texts.json`, in the folder of each source, in `Picked/`, and in `kb/` for the overall report and the copies in `_archive/`. When this file
+does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
+update from version 0.3.0 make more copies than later ones. A note can also get a second copy when one run writes it two
+times, for example a file of a mail that you fetch again with `get`: ask-marcel-office-sync makes a copy when in doubt.
+In rare cases such a copy holds only a text of ask-marcel-office-sync itself, and no words of yours.
+
+The files that are not notes are kept in the same way: a Word file, a workbook, a CSV, a PDF, a zip or a picture that
+came from Microsoft 365. When you changed one in the copy and ask-marcel-office-sync writes it again, a copy of your file
+first goes to `_archive/`, byte for byte. `.note-texts.json` holds a short code of each of these files too. The report and
+the screen count them apart from the notes. When the disk refuses the copy, your file stays, and so does its note: the
+report names it, and the next run tries it again. A new version of a file in a library still sends the whole old file to
+`_archive/`, one time. Your files in Microsoft 365 are never touched.
+
+These copies need room on the disk. After an update from version 0.3.0, no code of a file is known yet. A file gets a copy
+then only when other bytes come for it. Microsoft can make the PDF of a presentation with other bytes each time, so such a
+PDF can get one copy, also when nobody changed it.
+
+Three things are not covered:
+
+- The tables that ask-marcel-office-sync makes itself, such as `_agenda.jsonl`, get no copy.
+- The `_sync-report.md` of a source only grows, so it gets no copy.
+- A save of yours can be lost when it comes between the last look of ask-marcel-office-sync at that note and its write.
+  This took a few thousandths of a second for one note in our test, and up to three hundredths when a copy was made.
+  A slow disk needs longer. On Windows, a note that another program holds open can make it almost one second more.
+  Version 0.3.0 has the same moment, only without the time for the copy.
+
+Do not change the values in the head of a note: ask-marcel-office-sync uses some of them to know what a note is of.
+A word that you write behind `team_id:` in a post of a Teams channel does no harm in most cases: the team that has the channel in
+Microsoft 365 keeps it, and one other post with the right id is enough too. One case is left. When the team is deleted, or you have
+no access to it any more, and your word is in each post of the channel, `update` can name a team that Microsoft does not know.
+Your word stays until the post is written again, and goes to `_archive/` then.
+
+When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
+example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
+A note that cannot be read stays in an ordinary `update` too. When a copy is already in `_archive/` from an earlier day,
+no second one is made, except when a prune deletes that one now or still has to: then a new copy comes first. The copy
+keeps the day on which it was made, so a prune can delete it sooner after the note is written: fetch your words soon, or
+keep a longer time. A prune counts its days from the day on which the run started.
+
+ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
+adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
+on the disk in a file that you can open.
+
+The source does not accept the file types of Office 97-2003: `doc`, `xls` and `ppt`. A plain-text
+file has no pictures.
+
+A document carries more than the text it shows. Every conversion, in SharePoint, on the attachments
+of mails and group posts, and in a zip or a saved mail, also asks for the side channel the rendered body hides: comments and threaded
+replies, tracked insertions and deletions, hidden text, external hyperlinks, and a flag for embedded
+macros. It arrives as a metadata section under the document's text. Office formats (and their
+macro-enabled and template variants) and OpenDocument carry one; on every other kind of file there
+is nothing to add and the request changes nothing.
