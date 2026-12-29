@@ -40,7 +40,7 @@ export const siteUrlOfLibrary = (libraryUrl: string): string | undefined => {
 // Two spellings of one address must not become two rows: Graph percent-encodes its paths, case
 // varies by source, and a trailing slash is optional. Comparison folds all three away. What is
 // handed back is the address as it was given, since that is the form that gets resolved.
-const comparable = (url: string): string => {
+export const comparableUrl = (url: string): string => {
   const address = addressOf(url);
   const rebuilt = address === undefined ? url : `${address.origin}/${address.segments.join('/')}`;
   return decoded(rebuilt).toLowerCase();
@@ -64,13 +64,13 @@ type Named = { readonly name: string };
 
 // Places that were refused, by a name or by the address of their site, without those whose site the list has.
 export const unlistedPlaces = <Place extends Named>(places: ReadonlyArray<Place>, known: ReadonlyArray<string>): ReadonlyArray<Place> => {
-  const listed = new Set(known.map(comparable));
-  return places.filter(({ name }) => !listed.has(comparable(name)));
+  const listed = new Set(known.map(comparableUrl));
+  return places.filter(({ name }) => !listed.has(comparableUrl(name)));
 };
 
 // Each address one time. Two places can have one name, and then their number tells it.
 export const placeNames = (places: ReadonlyArray<Named>): ReadonlyArray<string> => {
-  const groups = Map.groupBy(places, ({ name }) => (isAddress(name) ? comparable(name) : name));
+  const groups = Map.groupBy(places, ({ name }) => (isAddress(name) ? comparableUrl(name) : name));
   return [...groups.values()].map((same) => {
     const name = same[0]?.name ?? '';
     return same.length === 1 || isAddress(name) ? name : `${name} (${same.length} places)`;
@@ -78,12 +78,12 @@ export const placeNames = (places: ReadonlyArray<Named>): ReadonlyArray<string> 
 };
 
 export const unlistedSiteUrls = (libraryUrls: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const seen = new Set(known.map(comparable));
+  const seen = new Set(known.map(comparableUrl));
   const found: string[] = [];
   for (const libraryUrl of libraryUrls) {
     const site = siteUrlOfLibrary(libraryUrl);
     if (site === undefined) continue;
-    const key = comparable(site);
+    const key = comparableUrl(site);
     if (seen.has(key)) continue;
     seen.add(key);
     found.push(site);
