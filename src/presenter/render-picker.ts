@@ -173,6 +173,7 @@ export const renderWaitRefused = (at: string, kind: string | undefined, ms: numb
 export const renderSourceAlive = (at: string, kind: string, done: number, total: number): string => ['still:', at, kind, ...(total === 0 ? [] : [`${done}/${total}`])].join(' ');
 
 export const renderSourceStop = (at: string, kind: string): string => `stop: ${at} ${kind}, Microsoft was busy or silent for too long`;
+export const renderNewSources = (count: number): string => `new sources: ${count}`;
 
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
 export const renderChangeFile = (path: string): string => `changes: ${path}`;

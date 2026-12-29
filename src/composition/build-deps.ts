@@ -4,6 +4,7 @@ import { commands as writeCommands, createWriteClient } from '@ask-marcel/office
 import type { SiteRef } from '../domain/site-state.ts';
 import { createSystemClock } from '../infra/clock-system.ts';
 import type { ConvertBytes, MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
+import type { MarcelCall } from '../infra/drive-reader-marcel.ts';
 import { createDriveReaderFromApi, createMarcelCall } from '../infra/drive-reader-marcel.ts';
 import { withPdfRenders } from './pdf-renders.ts';
 import { MAILBOX_NAME } from '../domain/mail-state.ts';
@@ -75,6 +76,13 @@ import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { SiteListPart, ToldLeftOut } from '../domain/site-list-part.ts';
 import { createChosenStore } from '../use-cases/chosen-store.ts';
+import type { LookForNewDeps } from '../use-cases/look-for-new.ts';
+import { createLookForNew, createNewNow } from '../use-cases/look-for-new.ts';
+import { createTellNew } from '../use-cases/tell-new.ts';
+import type { TellNew, TellNewDeps } from '../use-cases/tell-new.ts';
+import type { Wait } from '../use-cases/ports/wait.ts';
+import type { OpenSourcesReader } from '../use-cases/ports/open-sources-reader.ts';
+import { createOpenSourcesFromCall } from '../infra/open-sources-marcel.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale, withUnwrittenPages } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
@@ -166,6 +174,8 @@ export type BuiltDeps = {
   readonly runSync: UpdateWhenStale;
   readonly runPrune: RunPrune;
   readonly getOne: GetOne;
+  // The look for new sources, for when the run let the knowledge base go.
+  readonly tellNew: TellNew;
   readonly logger: Logger;
 };
 
@@ -188,6 +198,8 @@ export type DepOverrides = {
   readonly notebook?: NotebookReader;
   readonly list?: ListReader;
   readonly plan?: PlanReader;
+  readonly openSources?: OpenSourcesReader;
+  readonly wait?: Wait;
   readonly prompt?: Prompt;
   readonly clock?: Clock;
   readonly progress?: Progress & Partial<Pick<RunProgress, 'aside'>>;
@@ -387,6 +399,13 @@ const PRUNE_VIEW: PruneView = { line: renderPruneLine, source: renderPruneSource
 // The part a test handed in, or the real one, built only when none was: every part of the run
 // takes the same choice, so it is made in one place rather than once a part.
 const given = <T>(override: T | undefined, build: () => T): T => override ?? build();
+
+// A run that is handed its drive reader, as a test is, never gets the real listings: they would ask Microsoft.
+const openSourcesFor = ({ openSources, reader }: DepOverrides, call: () => MarcelCall): OpenSourcesReader | undefined =>
+  openSources ?? (reader === undefined ? createOpenSourcesFromCall(call()) : undefined);
+
+const tellNewFor = (reader: OpenSourcesReader | undefined, deps: Omit<LookForNewDeps, 'reader'> & Omit<TellNewDeps, 'look'>): TellNew =>
+  reader === undefined ? async () => undefined : createTellNew({ ...deps, look: createLookForNew({ ...deps, reader }) });
 
 export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDeps => {
   const logger = given(overrides.logger, () => createWinstonLogger(config.logLevel));
@@ -724,10 +743,16 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   );
   const savedDrives = createSavedDrives(files, logger, config.kbRoot, ownerOf);
   const { cached: cachedSites, remember: rememberSites } = siteCacheAt(files, config.kbRoot, clock);
+  const openSources = openSourcesFor(overrides, () => createMarcelCall(api));
+  const savedChannels = createSavedChannels(files, places);
+  const wait = given<Wait>(overrides.wait, () => async (ms) => Bun.sleep(ms));
+  const looking = { files, clock, logger, wait, chosen, kbRoot: config.kbRoot, listSyncedSources, savedDrives, savedChannels };
+  const newSources = createNewNow(looking);
+  const tellNew = tellNewFor(openSources, { ...looking, newSources, show: (count) => prompt.show(pickerView.newSources(count)) });
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
-  const writeReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const writeReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck, newSources });
   let renewed: ReadonlyArray<RenewedState> = [];
   const writeGlobalReport: WriteGlobalReport = async (input) => {
     const path = await writeReport({ ...input, ran: withRenewed(input.ran, renewed) });
@@ -859,7 +884,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     groups: group,
     todo,
     teams: team,
-    savedChannels: createSavedChannels(files, places),
+    savedChannels,
     cachedSites,
     rememberSites,
     ...reach,
@@ -985,5 +1010,5 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     await texts.save();
     return fetched;
   };
-  return { logger, runSync, runPrune, getOne };
+  return { logger, runSync, runPrune, getOne, tellNew };
 };

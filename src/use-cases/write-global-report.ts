@@ -8,6 +8,7 @@ import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { SourceRun } from './sync-site.ts';
+import type { NewSources } from '../domain/new-sources.ts';
 import { countsLine } from './sync-site.ts';
 
 export type WriteGlobalReportDeps = {
@@ -19,6 +20,8 @@ export type WriteGlobalReportDeps = {
   readonly kbRoot: string;
   // The files that would not move under the archive, still on disk. Absent, none are named.
   readonly stuckFiles?: StuckFiles;
+  // What the last look for new sources found. Absent, or before the first look, the report says nothing of it.
+  readonly newSources?: () => Promise<NewSources | undefined>;
 };
 
 // One file for the whole run, against one `_sync-report.md` per source. Same basename, one level up:
@@ -59,7 +62,16 @@ export const createWriteGlobalReport =
     const path = GLOBAL_REPORT_PATH(deps.kbRoot);
     const stale = await staleSources(deps, input.ran);
     const stuck = deps.stuckFiles === undefined ? { files: [] } : await deps.stuckFiles();
-    const report = renderGlobalReport({ at: deps.clock.nowIso(), ran: input.ran.map(section), stale, stopped: input.stopped, stuck: stuck.files, stuckUnread: stuck.unreadable });
+    const newSources = await deps.newSources?.();
+    const report = renderGlobalReport({
+      at: deps.clock.nowIso(),
+      ran: input.ran.map(section),
+      stale,
+      stopped: input.stopped,
+      stuck: stuck.files,
+      stuckUnread: stuck.unreadable,
+      newSources,
+    });
     // Left as it is when it would say the same, so its time is that of the last run that changed it.
     const held = await peekAt(deps.files, path);
     if (held.ok && sameReport(held.value, report)) return path;
