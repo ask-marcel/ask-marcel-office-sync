@@ -90,6 +90,25 @@ describe('building every commit of a push on its own', () => {
   );
 
   it(
+    'a failed test is named with its reason, also when many lines come after it',
+    () => {
+      inRepo((repo) => {
+        const base = repo.commit('start', { write: 'main.ts' });
+        repo.commit('break a test', { write: 'broken.ts' });
+        const red = String.raw`echo 'error: expected 1'; printf '\033[31m(fail)\033[0m counts one\n'; seq 1000 1400; exit 1`;
+
+        const { code, err } = repo.verify(`${base}..HEAD`, red);
+
+        expect(code).toBe(1);
+        expect(err).toContain('error: expected 1\n(fail) counts one\n');
+        expect(err).toEndWith('\n1399\n1400\n');
+        expect(err).not.toContain('1300');
+      });
+    },
+    GIT_SCENARIO_MS
+  );
+
+  it(
     'a commit touching only prose is skipped',
     () => {
       inRepo((repo) => {

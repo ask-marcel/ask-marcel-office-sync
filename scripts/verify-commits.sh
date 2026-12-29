@@ -59,6 +59,8 @@ for sha in $shas; do
   git -C "$tree" checkout --quiet --detach "$sha"
   if ! (cd "$tree" && eval "$check") >"$work/log" 2>&1; then
     echo "  FAIL  ${label}" >&2
+    # The end of a red log is the coverage table, which names no test: so first each failed test with the lines before it, its reason.
+    sed $'s/\x1b\\[[0-9;]*m//g' "$work/log" | grep -a -B 20 '^(fail)' | head -n 200 >&2 || true
     tail -n 30 "$work/log" >&2
     exit 1
   fi
