@@ -582,7 +582,8 @@ has written the file again (`"gap": true` in it), until a sync writes the note a
 
 The output counts these files and units apart, with their size, and `--dry-run` names each of them. After such a prune, by
 the command or by an update, `kb/.last-update.json` has the field `kept_notes`: how many files went to `_archive/kept/`, and the
-folders. It stays there until another prune keeps something. `run` in it is the start of the run that kept them. When another program
+folders. It stays there until another prune keeps something. `run` in it is the start of the run that kept them. There is no `run` when
+that is the run in `last_run`. When another program
 holds a changed file open, its unit stays whole, the run ends with exit code 3, and the next prune tries again.
 Before a prune moves a changed file, it writes both paths into `kb/.kept-moves.json`. When the prune is stopped, the next one names each file that
 was moved, and counts it in `kept_notes`. Then it deletes this list.
@@ -1264,6 +1265,7 @@ run names each item that ask-marcel-office-sync gave up on, on each run.
   365 does not answer. Thus ask-marcel-office-sync tries such a file one time a day.
 - Each other item is tried one time a day, whatever the cause. An event that is not in the calendar any more, or
   that is before the kept day, is not tried again.
+- A day here is a day in UTC, not one of your time zone. In Shanghai the next try comes with the first run after 08:00.
 - The try of a day is one question for each item, with no wait. When Microsoft 365 is busy or does not answer for
   three such items of one source in a row, the run stops these tries for that source. Each document library of a
   site counts for itself. A damaged file does not count here. The next run goes on with the items that wait longest.
@@ -2075,8 +2077,7 @@ When a channel is read whole and a post of the copy is not in it, ask-marcel-off
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
 If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
-If a run is stopped by force after it wrote the note of a post or of an event and before it saved its state, and
-the item is deleted before the next run, that note can stay: delete it by hand.
+If a run was stopped by force, or the disk refused a write, a file can be left or be missing: see [Re-running](#re-running).
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
@@ -2488,6 +2489,17 @@ library converts nothing. State is written after every single file, so stopping 
 converts a file that you rename or move in SharePoint again at its new path. The earlier files of
 that file, the files of a deleted file and the earlier version of an edited file go to
 `kb/_archive/<day of the run>/`.
+
+**What a stopped run can leave.** Two things can go wrong when a run is stopped by force, or when the disk refuses a write, for
+example because another program holds the file open. No later run repairs or names them:
+
+- A note, or a file beside it, can stay although no item has it any more. This is so when the item is deleted, or gets another name,
+  before the next run that works. Delete such a file by hand.
+- A note can be missing. The run had moved the old one to `_archive/` to make room for the next one, and then the item was again as it
+  was before. No run writes the note again until the item changes. You find it in `_archive/<day of the run>/`: move it back by hand.
+
+This concerns the mailbox, the calendar, the people directory, chats, group inboxes, To Do, Teams channels, notebooks, lists and
+Planner. A library of a site, a OneDrive and a Loop workspace save their list of work first, so the next run goes on with it.
 
 If no source records a file and ask-marcel-office-sync cannot move it to `_archive/`, ask-marcel-office-sync writes its path and the
 cause in `kb/.sync-aside.json`. For example, a program on Windows can hold the file of an item open

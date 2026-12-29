@@ -16,7 +16,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   output can have more counts at the end of a line, and `--dry-run` names each file that stays.
 - The row of a pruned note can have an `archive_path`, and one of the archive can name one copy of a day folder.
 - `kb/.last-update.json` has the field `kept_notes` when a prune, by the command or by an update, moved files that somebody had changed.
-  It stays until another prune moves some, and `run` in it says of which run it is.
+  It stays until another prune moves some. `run` in it is the start of the run that moved them, and it is absent when that is the run in
+  `last_run`.
 - `kb/.note-texts.json` names the copies in `_archive/` too. Each `.note-texts.json` that was damaged gets `"gap": true`.
 - `kb/.kept-moves.json` is new. It is there only after a prune that was stopped while it moved changed files.
 - A change that is only in a text of a Planner task (its description, the words of a checklist item, a link) can come up to one day late.
@@ -49,6 +50,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the names until then. This is so also after a run that was killed. When the disk refuses this list too, no run names the copy.
 - The `_board.md` of a plan could keep a card that Microsoft had refused to an update and that was deleted, or changed back, before the
   next one. The next update draws the board again.
+
+### Known limits
+
+- A run that is stopped by force, or a write that the disk refuses, can leave a note that no item has any more. A note that such a run
+  had moved to `_archive/` can be missing from its place. It needs a second change of the item before the next run that works. This was so
+  before this version too. The README says what to do under `Re-running`.
 
 ## 0.5.0 (2026-12-27)
 
