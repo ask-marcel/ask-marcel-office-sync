@@ -63,6 +63,13 @@ const addressesOf = async ({ reader, logger }: Deps, { ask, concurrency }: Askin
   return Object.fromEntries(addresses);
 };
 
+// A team or a group that no list gave in this look gets no entry now. Its site stays unknown in the file, so the look that lists it again
+// names the site.
+const keptAddresses = (addresses: NewSources['addresses'], sources: ReadonlyArray<OpenSource>, before: NewSources): NewSources['addresses'] => {
+  const listed = new Set(sources.map(({ id }) => id));
+  return Object.fromEntries(Object.entries(addresses).map(([id, url]) => [id, listed.has(id) ? url : (before.addresses[id] ?? url)]));
+};
+
 const asSite = ({ id, name, webUrl }: OpenSite): OpenSource => ({ kind: 'site', id, name, siteUrl: webUrl });
 
 type Sites = { readonly listing: Listing; readonly owned: ReadonlyArray<OpenSource> };
@@ -124,7 +131,7 @@ export const createOpenGroups =
       waiting,
       isUnplaced: (id) => !hasTeams || waitingIds.has(id),
       ownedSites: owned,
-      addresses,
+      addresses: keptAddresses(addresses, sources, before),
       heldSiteUrls: listed.flatMap(({ id, webUrl }) => (held.keys.has(`site:${id}`) ? [webUrl] : [])),
     };
   };
