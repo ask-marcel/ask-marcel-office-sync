@@ -166,3 +166,141 @@ linked document. A new file does not get the name of a file that the thread hold
 applies after a message before it goes, and after a message moves to another folder. The note also
 keeps its first name. When the state file is missing, ask-marcel-office-sync finds the folder of each thread by the
 id in the name of the folder.
+
+### What a group inbox sync writes
+
+The same, in a folder of its own:
+
+```
+kb/
+  Group inboxes/
+    Leadership Team/
+      .sync-state.json              what has been filed, and the newest post it reaches
+      threads/2026-07-20-abc1234567-bi-monthly-leadership-meeting/
+        bi-monthly-leadership-meeting.md             every post, oldest first
+```
+
+A Microsoft 365 group is three things wearing one name: a SharePoint site holding files, an inbox
+holding conversations, and a Teams team. The picker offers the first two separately, and the shelf
+is what keeps them apart on disk: both carry the group's name, one under `SharePoint sites/`, the
+other under `Group inboxes/`.
+
+Only the groups you belong to can be read. Access is decided by membership rather than by any
+permission this tool can ask for, so a group the directory lists but you have not joined refuses
+every read, and it is not offered.
+
+A post attachment gets everything a mail attachment gets: a deck is rendered to a PDF beside its
+text, a diagram inside an attached Word or Excel file is extracted and read, and a SharePoint link
+in a post body is pulled into `_linked/`. The three commands this needs arrived in
+`ask-marcel-office-cli` 2.6.0; before it, each answered with an honest empty.
+
+Group threads are not tracked by a delta the way a mailbox folder is, because Graph offers none.
+Each run lists a group's threads newest first and stops at the newest post it already holds, so a
+thread that has been replied to comes back and an untouched one does not.
+
+The first run after the upgrade to the version that keeps the quoted part writes each thread of the
+group again one time. This is the same as in the mailbox. The time of each note file changes, and
+the change file gets no row.
+
+Each run gets the list of all the threads of the group. When a thread that ask-marcel-office-sync wrote is not in
+the list, the group no longer holds it. ask-marcel-office-sync then moves its note and its files to
+`kb/_archive/<day of the run>/`, and the report names it with `no longer at the source`. When the
+list has no thread at all, ask-marcel-office-sync moves no file, because an empty list can be an error. ask-marcel-office-sync does
+not see a post that is deleted from a thread that stays, until the thread gets a new post.
+
+Files that a thread no longer holds go to `_archive/` as in the mailbox. When the note or a
+different file of a group thread does not move, ask-marcel-office-sync does the same steps as for the mailbox.
+
+A thread that could not be written is remembered and asked for again on the next run, three tries
+in all, whatever the dates say. It has to be remembered rather than found again: a thread that
+failed records nothing, so a newer thread that did land carries that stopping point past it, and
+no reading of the dates alone would ever reach it. The same holds for a thread that lands while one
+of the files it carried does not. After the third try the thread is named once under the heading
+that starts with `Failed 3 times.`, by its topic rather than its id.
+
+A thread folder is self-contained: everything a conversation carried or pointed at sits inside
+it, beside a card that says how it arrived. The one exception is a picture pasted into a message,
+which lives in `_inline/` for the whole mailbox, because a signature logo rides on every message
+its sender ever wrote and a copy per thread would write the same hundred kilobytes two hundred
+times. Everything else is written into every thread that received it. That is the trade this
+layout makes on purpose: a report sent to ten threads is stored ten times, and no folder has to
+reach into another to be read.
+
+The card and the file share a name. `Contrat.docx.md` carries what belongs to the arrival, who
+sent it, when, under which message, and the text read out of the file, so a reader opening the
+folder finds one document per thing rather than a card and an extract saying the same. When the
+file itself was kept, a Word document, a workbook, a PDF or a large CSV file, the card names it under `original:` and links it. Two
+files of one name in a single thread, a form resent after correction being the usual way, are
+both kept and the second is numbered. A card is still written for a file too large to fetch or of
+a kind nothing reads, since it is the only record that the thread depended on something the
+knowledge base does not hold; a file nothing can read that is also named by a machine id, the
+icons a sharing notification is built from, is dropped without a card, a line or a report entry,
+there being no fact left to record.
+
+One file per conversation, not per message, in a folder named once and never renamed: the day of
+its **first** message, a ten-character id, and a readable slug of its subject. A reply appends to
+the document and leaves the folder alone, so a path into `kb/` keeps working. Recency lives in
+`last_message` in the front matter, not in the path.
+
+The id is a hash of the thread's root `Message-ID`, taken from the `References` header of its
+oldest message, rather than Graph's `conversationId`. `conversationId` is scoped to one mailbox,
+so a shared mailbox and a personal one see different values for the same message, and Graph
+reassigns it when an external party replies from outside Exchange.
+
+That last case is why it matters: Graph opens a **second conversation for the same exchange**, and
+both resolve to the same root, so both are written into one document. Every conversation a thread
+was assembled from is listed as `conversation_id` in the front matter, and nothing is keyed on it.
+
+Which thread a conversation belongs to is settled once, before anything is written, and never
+revisited. A message arriving late, older than anything already held, would otherwise answer with
+a different root and rename a folder already on disk. A conversation whose headers cannot be read
+is not filed under a guess. The run names it as failed, keeps it in its state, and each next run asks for it
+again until it is filed. When Microsoft 365 is busy for three conversations in a row, the run asks for no
+more of them and keeps the rest for the next run. New conversations come first. When Microsoft 365 answers that
+it does not have the message, the next run asks one more time before the message counts as deleted.
+
+Version 0.3.0 could miss such a conversation and did not write down which one. So the first run of a later
+version looks one time for mail that is missing. It reads the list of each folder from the start, or from the
+day of `--since`, with one question for 100 messages: about 500 questions for 50,000 messages. It files each
+conversation that is not in the knowledge base, and it does not write again the ones that are there. When it
+ends, a line on the screen says how many conversations were missing. If the run is stopped, the next one goes on.
+If Microsoft 365 refuses a folder, or the list of the folders inside it, the run names that folder as failed, and
+each next run reads it again. A dry run does not make this search.
+
+The day is the day in the zone of the knowledge base (see Time zone). Every
+timestamp Graph returns is UTC, so a message received at 16:40Z is the next day in a UTC+8 tenant,
+and the folder name is written once.
+
+Every folder is swept except Outbox, which means **the mail you sent is included**: Sent Items is
+a folder like any other, and a conversation is assembled from every folder its messages landed in.
+Drafts, Deleted Items and Junk Email are read too. Junk Email can hold mail that tries to mislead a
+reader, and a note of such a mail looks like each other note. ask-marcel-office-sync finds Outbox by its name in
+English and in French. Each message keeps its quoted part below a marker line (see The quoted part
+of a message).
+
+A SharePoint file a mail merely points at is pulled too, into the thread's own `_linked/`, flat,
+beside its card. The card records the address at the source, when the document last changed and
+who changed it, and carries its text, so a thread can be traced to a version of a document and
+not only to its name. A linked deck arrives as a PDF as well as its text, and a linked file above
+the size cap is left where it is with a card saying so. What somebody shares is as often a folder
+as a file: a folder gets a card that says a folder was shared, and no entry in the report, since
+nothing went wrong.
+
+When Microsoft 365 refuses a link for now, because it is busy or the sign-in lapsed, the report names the link as
+failed, and the next run asks for it again. A link that does not open for a reason of its own is named with the
+reason, under the files that were left in place: no access, deleted at the source, or a file of another organization.
+The first two can change: ask-marcel-office-sync asks for such a file one time on each of the next two days, and then
+only when it writes the thread again. The same is true for a file that is shared in a chat. While the file stays
+refused, no note is written again. A copy that came before stays in `_linked/`, and the reason in the report says
+that it can be older than the file.
+ask-marcel-office-sync opens the first 25 links of a message, and the report says how many it did not open.
+
+A share link that is attached to a message has no bytes in Microsoft 365. ask-marcel-office-sync gives it a card and
+does not try to get its bytes. The card tells that it is a link to a shared file. When the text of
+the message also links to the file, the card of the file is in `_linked/`. The report does not show a
+share link as a failure.
+
+A sender can attach a file to a message and also link to it. When the linked file has the same name
+and the same bytes as the attachment, ask-marcel-office-sync keeps only the attachment. Then the card in `_linked/`
+links to the card of the attachment. ask-marcel-office-sync compares the bytes only when the linked file is not
+larger than the size cap.
