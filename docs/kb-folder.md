@@ -221,3 +221,82 @@ pdf: ./Roadmap.pptx.pdf
 the same when the file gets a new name or moves to a different folder of its library. The first run
 of a library after an upgrade from a version with no ids adds them to the notes on disk. It
 downloads no file for this.
+
+### How each kind of file is handled
+
+| Source | What you get |
+|---|---|
+| docx, docm, doc | the original, plus markdown holding its text |
+| csv, odt/odp, msg, txt, md, html, json, sarif, xml, yaml, log | one markdown file |
+| xlsx, xls, xlsm, ods | the workbook, plus markdown holding its cell text |
+| loop, fluid, whiteboard | one markdown file, rendered by Graph since the page holds no text of its own |
+| pptx | markdown for the text, plus a PDF of the slides (markdown alone when the source will not render it) |
+| ppt, rtf | a PDF, plus markdown read back from it |
+| pdf | the original, plus markdown holding its text layer |
+| ics | one markdown record of each meeting and task: what it is called, when, where, who was asked, what it says |
+| url | one markdown file linking where the shortcut goes, when that is a web address |
+| eml | a folder: the message as markdown, and every file it carried taken out of the base64 it travelled in |
+| zip | a folder that holds the archive and one markdown file for each document in it (a zip attached to a message also gets a manifest with the text of each file) |
+| jpg, png, gif, webp, bmp, tiff, heic | the image, plus a markdown note pointing at it. The note says: "ask-marcel-office-sync does not read the text of a picture. Open the file beside this note." |
+| svg | the file, plus a markdown note pointing at it |
+| anything else | left in SharePoint and named in `_sync-report.md` |
+
+A workbook is kept as it came as well as read. The conversion yields cell text and nothing else, so
+a formula, a second sheet, a number format and a chart survive nowhere but the file itself; the
+markdown names it under `original:`. A Word document is kept too, because its text does not hold a chart,
+a SmartArt drawing, a formula, or whether a box is ticked. Every other document kind is markdown alone,
+since for text the markdown is the content.
+
+Version 0.4.0 is the first that keeps a Word document. It does this for new documents and for documents
+that change. For a document that was copied before, the note stays alone until the document changes: an
+update does not download all your Word documents again. The exception: when the first update asks again for a
+whole mail or meeting because one of its files needs a repair, the Word documents of that mail or meeting are
+kept too. A Word document that a password closes, or that is damaged, is not kept. A Word document inside an
+Outlook file (`.msg`), or inside a mail that is attached to another mail, gives only its text.
+
+Close a file of the copy before an update. While a file is open in another program, a new version of it
+does not come. Its note waits too, but not the note of a file of a meeting. The report names the file and says what to do. A run tries again: the first three runs each time,
+then one time a day until the file is closed.
+
+A note does not hold a sheet of more than 50,000 cells. The note says so in its place, and
+`_sync-report.md` names the sheet. The workbook is beside the note. A CSV file of that size is kept beside
+its note too.
+
+A CSV, HTML, XML or other text file can be in UTF-8, in UTF-16 or in Windows-1252, which Excel and Notepad
+on Windows write. An HTML or XML file can also name another character set, but not ISO-2022-JP. The note has the correct
+text for each of them. A CSV or a text cannot name its character set: one in another set, for example Windows-1251 or
+GBK, is read as Windows-1252, and its letters are then wrong in the note. The same is true for a text file inside a zip, a
+`.msg` or an attached mail. A CSV can have a comma, a `;` or a tab between its cells.
+
+ask-marcel-office-sync puts a zip file of a library into a folder with the full name of the zip file, for example
+`Livraison.zip/`. The markdown of each file in the zip file goes into this folder too, in the folders
+that the zip file holds. A zip file can hold all its files in one folder with the name of the zip
+file. Then ask-marcel-office-sync does not make that folder again. A saved email (`.eml`) of a library also goes into
+a folder with its full name, for example `Fwd.eml/`.
+
+A zip file that is attached to a message, or that a message links to, goes into a different folder.
+This folder has the name of the zip file without `.zip`, and it is adjacent to the card of the zip
+file.
+
+A link from one file in a zip file to a different file in it goes to the markdown of that file. Thus
+the pages of a report in a zip file link to each other.
+
+The converter reads the first 100 files of a zip file. When a zip file holds more files,
+`_sync-report.md` names the files that stay in the zip file, for example `Contracts.zip, files 101 to
+150`. The manifest of a zip file that is attached to a message also gives the number of these files.
+
+A saved email is unpacked the way an archive is. The library has no parser for raw MIME and hands
+the file back whole, which means every attachment sits in the middle of the text as base64, so the
+message is read here instead: the header block, the text in whatever encoding a 7-bit transport
+forced on it, and each file it carried written as a file and converted like any other. A file of a
+kind nothing can read keeps the file and loses only the text.
+
+A meeting invitation is read rather than kept. What survives is the summary, the time exactly as the
+invitation states it (no timezone is converted, since there is no zone database here to do it with),
+the location, the organiser, everyone asked, the recurrence rule, whether the invitation is a
+cancellation, how long it lasts, the days that a series leaves out, the link, the attachments, the
+comments, the categories and the description. When the mail or the event that the invitation came
+with surely has the same description, the note says so and does not give it again. A file that is
+inside the invitation is named, and its content is not in the note. A task of a calendar file is
+there too, with its days and its status. What goes is the block of daylight-saving rules, the
+reminders, the journal entries (`VJOURNAL`) and the vendor properties.
