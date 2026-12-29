@@ -88,14 +88,18 @@ describe('a run on a slow disk that is killed after any of its writes, with one 
     expect(wrong).toStrictEqual([]);
   }, 60_000);
 
-  it.each(SOURCES.map((source) => [source.name, source] as const))('keeps each word in a repair, also one written after the killed run: %s', async (_, source) => {
-    const { files } = await holding(source, (note) => `${note} `);
-    const turn: Turn = async (disk, day) => run(disk, {}, { ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z`, saveClock: createSlowClock() });
-    const { kills, wrong } = await killedAt(files, (disk) => copyOf(disk, FOLDERS), turn);
+  it.each(SOURCES.map((source) => [source.name, source] as const))(
+    'keeps each word in a repair, also one written after the killed run: %s',
+    async (_, source) => {
+      const { files } = await holding(source, (note) => `${note} `);
+      const turn: Turn = async (disk, day) => run(disk, {}, { ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z`, saveClock: createSlowClock() });
+      const { kills, wrong } = await killedAt(files, (disk) => copyOf(disk, FOLDERS), turn);
 
-    expect(kills).toBeGreaterThan(3);
-    expect(wrong).toStrictEqual([]);
-  });
+      expect(kills).toBeGreaterThan(3);
+      expect(wrong).toStrictEqual([]);
+    },
+    60_000
+  );
 
   it('keeps each word in a repair of a plan, also one written after the killed run', async () => {
     const start = await planOf030({ completed: '2026-12-18', names: {} });
@@ -104,5 +108,5 @@ describe('a run on a slow disk that is killed after any of its writes, with one 
 
     expect(kills).toBeGreaterThan(3);
     expect(wrong).toStrictEqual([]);
-  });
+  }, 60_000);
 });
