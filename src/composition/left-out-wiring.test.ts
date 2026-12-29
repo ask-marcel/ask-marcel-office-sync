@@ -219,4 +219,21 @@ describe('a part that joined, and that the person leaves out before it is copied
       ['d1', 'd2'],
     ]);
   });
+
+  it.each([
+    ['joined already', 2],
+    ['did not join yet', 1],
+  ])('comes in after a run that stopped at a wrong library id, when it %s', async (_, countOnDay2) => {
+    const files = storeFiles();
+    await runOn(files, DAY_1, 1);
+    await runOn(files, DAY_2, countOnDay2);
+    expect((await runOn(files, '2026-12-02T09:00:00Z', 2, { ...SITE_NAMED[0], driveIds: ['typo'] })).failed).toEqual(['the run stopped']);
+    await runOn(files, '2026-12-03T08:00:00Z', 2);
+    await runOn(files, '2026-12-04T08:00:00Z', 2);
+
+    expect(partsIn(files)).toEqual([
+      ['c1', 'c2'],
+      ['d1', 'd2'],
+    ]);
+  });
 });
