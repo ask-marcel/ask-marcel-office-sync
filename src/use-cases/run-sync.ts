@@ -23,6 +23,7 @@ import { disambiguateSegment, idHash, safeSegment } from '../domain/kb-path.ts';
 import type { DriveReader, DriveReaderError, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
+import type { LeaveOut } from './look-for-new.ts';
 import type { PickerView } from './ports/picker-view.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
@@ -80,6 +81,8 @@ export type RunSyncDeps = {
   readonly listSyncedSources: ListSyncedSources;
   // The libraries a previous run chose for this site, so `update` repeats them without asking.
   readonly savedDrives: (site: SiteRef, refused?: Refused) => Promise<ReadonlyArray<SavedDrive>>;
+  // Told what the person saw in a list and did not choose, so that the look for new sources does not add it.
+  readonly leaveOut?: LeaveOut;
   // What the last run listed, so this one draws its picker at once instead of waiting on Graph.
   readonly cachedSites: () => Promise<SiteCache | undefined>;
   readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>, told?: ToldLeftOut) => Promise<void>;
@@ -211,6 +214,22 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
   return ok(chosen.value.indices.flatMap((index) => (channels[index] === undefined ? [] : [channels[index]])));
 };
 
+// Hands on the choice, once the rest of the list is written down as left out.
+const leftOutOf = async <T extends { readonly id: string; readonly name: string }>(
+  deps: RunSyncDeps,
+  input: RunSyncInput,
+  source: Parameters<LeaveOut>[0],
+  listed: ReadonlyArray<T>,
+  chosen: Result<ReadonlyArray<T>, StepError>
+): Promise<Result<ReadonlyArray<T>, StepError>> => {
+  if (chosen.ok && !input.dryRun)
+    await deps.leaveOut?.(
+      source,
+      listed.filter(({ id }) => !chosen.value.some((one) => one.id === id))
+    );
+  return chosen;
+};
+
 // What names a source in the report.
 type Own = Pick<ProblemSource, 'kind' | 'source'>;
 
@@ -240,10 +259,10 @@ const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<
 };
 
 // The same rule a site's libraries follow: asked about only when this team is the one thing chosen.
-const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): Promise<Result<ReadonlyArray<ChannelSummary>, StepError>> => {
+const channelsFor = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSummary, ask: boolean): Promise<Result<ReadonlyArray<ChannelSummary>, StepError>> => {
   const channels = await deps.teams.listChannels(team.id);
   if (!channels.ok) return refusedStep('listChannels', channels.error);
-  return ask ? chooseChannels(deps, channels.value) : ok(channels.value);
+  return ask ? leftOutOf(deps, input, { kind: 'team', id: team.id, name: team.name }, channels.value, await chooseChannels(deps, channels.value)) : ok(channels.value);
 };
 
 const showRemark = (deps: RunSyncDeps, name: string, done: Result<SourceRun, StepError>): void => {
@@ -270,11 +289,13 @@ const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSum
 
 // `ask` is false once more than one site was chosen: putting the library question to the operator
 // once per site is exactly what choosing them together was meant to avoid, so every library is taken.
-const librariesFor = async (deps: RunSyncDeps, site: SiteRef, wanted: ReadonlyArray<string>, ask: boolean): Promise<Result<ReadonlyArray<DriveSummary>, StepError>> => {
+const librariesFor = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, ask: boolean): Promise<Result<ReadonlyArray<DriveSummary>, StepError>> => {
   const drives = await deps.reader.listDrives(site.id);
   if (!drives.ok) return refusedStep('listDrives', drives.error);
-  if (wanted.length > 0) return ok(drives.value.filter((drive) => wanted.includes(drive.id)));
-  return ask ? chooseLibraries(deps, drives.value) : ok(drives.value);
+  const named = input.driveIds;
+  if (named.length === 0 && !ask) return drives;
+  const chosen = named.length > 0 ? ok(drives.value.filter((drive) => named.includes(drive.id))) : await chooseLibraries(deps, drives.value);
+  return leftOutOf(deps, input, { kind: 'site', id: site.id, name: site.name }, drives.value, chosen);
 };
 
 const syncOne = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, drives: ReadonlyArray<DriveSummary>): Promise<Result<SourceRun, StepError>> => {
@@ -399,7 +420,7 @@ const siteItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, sourc
   const site = siteOf(source);
   const holder = {
     source,
-    list: async () => librariesFor(deps, site, [], false),
+    list: async () => librariesFor(deps, { ...input, driveIds: [] }, site, false),
     sync: async (parts: ReadonlyArray<Part>) => syncOne(deps, input, site, parts),
   };
   const landed = async (): Promise<ReadonlyArray<string>> => idsOf((await deps.savedDrives(site)).filter((drive) => drive.queued !== true));
@@ -409,7 +430,7 @@ const siteItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, sourc
 const teamItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
   const team = { id: source.id, name: source.name };
   const saved = async (refused?: Refused): Promise<ReadonlyArray<Part>> => deps.savedChannels(team, refused);
-  const holder = { source, list: async () => channelsFor(deps, team, false), sync: async (parts: ReadonlyArray<Part>) => syncOneTeam(deps, input, team, parts) };
+  const holder = { source, list: async () => channelsFor(deps, input, team, false), sync: async (parts: ReadonlyArray<Part>) => syncOneTeam(deps, input, team, parts) };
   return { source, step: async () => refreshParts(deps, copy, holder, saved), landed: async () => idsOf(await saved()) };
 };
 
@@ -1054,13 +1075,13 @@ const chosenItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, sou
 
 const siteWithLibraries = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource, asks: boolean): Promise<Result<SourceRun, StepError>> => {
   const site = siteOf(source);
-  const drives = await keptParts(copy, source, await librariesFor(deps, site, input.driveIds, asks));
+  const drives = await keptParts(copy, source, await librariesFor(deps, input, site, asks));
   return drives.ok ? syncOne(deps, input, site, drives.value) : drives;
 };
 
 const teamWithChannels = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource, asks: boolean): Promise<Result<SourceRun, StepError>> => {
   const team = { id: source.id, name: source.name };
-  const channels = await keptParts(copy, source, await channelsFor(deps, team, asks));
+  const channels = await keptParts(copy, source, await channelsFor(deps, input, team, asks));
   return channels.ok ? syncOneTeam(deps, input, team, channels.value) : channels;
 };
 

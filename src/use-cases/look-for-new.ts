@@ -4,7 +4,7 @@ import type { NewSources, SourceParent } from '../domain/new-sources.ts';
 import { afterLook, heldSources, withoutHeld } from '../domain/new-sources-look.ts';
 import type { HeldSources, Listing, Look } from '../domain/new-sources-look.ts';
 import { CHOSEN_FILE, NOTHING_CHOSEN, parseChosen } from '../domain/chosen-sources.ts';
-import { joinParts } from '../domain/join-parts.ts';
+import { joinParts, withLeftOut } from '../domain/join-parts.ts';
 import { chosenHeld } from '../domain/chosen-held.ts';
 import { ok } from '../domain/result.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
@@ -74,6 +74,25 @@ export const readNewSources = async (deps: FileDeps): Promise<NewSources | undef
   const kept = await keptIn(deps);
   return typeof kept === 'string' ? undefined : kept;
 };
+
+// The parts of a team or a site that a person saw and did not choose.
+export type LeaveOut = (source: SourceParent, parts: ReadonlyArray<{ readonly id: string; readonly name: string }>) => Promise<void>;
+
+// For the run in which the person chooses, which holds the knowledge base. With no file there was no look, and the first one names
+// nothing as new.
+export const createLeaveOut =
+  (deps: FileDeps): LeaveOut =>
+  async (parent, parts) => {
+    const sources = await readNewSources(deps);
+    if (sources === undefined || parts.length === 0) return;
+    const kind = parent.kind === 'team' ? 'channel' : 'library';
+    const after = withLeftOut(
+      sources,
+      parts.map(({ id, name }) => ({ kind, id, name, parent }))
+    );
+    const written = await deps.files.writeText(pathIn(deps.kbRoot), serializeNewSources(after));
+    if (!written.ok) deps.logger.warn('new-sources.left-out-unwritten', { cause: written.error.kind });
+  };
 
 type Store = {
   readonly keys: ReadonlyArray<{ readonly kind: string; readonly id: string }>;

@@ -77,7 +77,7 @@ import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { SiteListPart, ToldLeftOut } from '../domain/site-list-part.ts';
 import { createChosenStore } from '../use-cases/chosen-store.ts';
 import type { LookForNewDeps } from '../use-cases/look-for-new.ts';
-import { createLookForNew, createNewNow } from '../use-cases/look-for-new.ts';
+import { createLeaveOut, createLookForNew, createNewNow } from '../use-cases/look-for-new.ts';
 import { createTellNew } from '../use-cases/tell-new.ts';
 import type { TellNew, TellNewDeps } from '../use-cases/tell-new.ts';
 import type { Wait } from '../use-cases/ports/wait.ts';
@@ -798,6 +798,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncSite: seconds.timed('site', watched('site', repaired(syncSite))),
     listSyncedSources,
     savedDrives,
+    leaveOut: createLeaveOut(looking),
     syncMailbox: seconds.timed(
       'mailbox',
       newNotes.after(
