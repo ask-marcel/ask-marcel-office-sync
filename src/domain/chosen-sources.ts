@@ -88,6 +88,12 @@ export const refusedOn = <T extends Refusal>(entry: T, today: string): T => ({
 // Said once, by the run whose refusal is the last of the three.
 export const justLostAccess = (before: Refusal, after: Refusal): boolean => !hasNoAccess(before) && hasNoAccess(after);
 
+// The person took these parts of the source and no other, so one that joined and is not copied yet goes. What he chose himself stays.
+export const withoutJoined = (chosen: Chosen, key: string, taken: ReadonlyArray<{ readonly id: string }>): Chosen =>
+  changedSource(chosen, key, (source) =>
+    source.parts === undefined ? source : { ...source, parts: source.parts.filter((part) => part.joined !== true || taken.some(({ id }) => id === part.id)) }
+  );
+
 const askKey = (asked: Pick<Asked, 'ask'>): string => JSON.stringify(asked.ask);
 
 const mergedParts = (held: ChosenSource, added: ChosenSource): Pick<ChosenSource, 'parts'> => {

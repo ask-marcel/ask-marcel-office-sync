@@ -63,7 +63,8 @@ value is absent.
 An entry is missing, except when `refused` has three days. Then you have no access to it, or Microsoft
 365 cannot give it. The same holds for each entry of `parts` and `of`; when none of them is missing, the
 source misses nothing. A part with `joined` is not missing either: you did not choose it, and the next full update
-copies it. So a run that leaves out its kind says nothing of it.
+copies it. So a run that leaves out its kind says nothing of it. When you
+choose other parts of the same site or team before that, it goes out of the file and is not copied.
 
 With `unlisted`, the `refused`, `asked` and `reason` of the entry are about its list only, and each part counts by
 itself. The source is missing when one of its parts is missing, or when the list has not three days in `refused`.

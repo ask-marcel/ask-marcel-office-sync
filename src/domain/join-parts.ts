@@ -42,5 +42,5 @@ export const joinParts = (chosen: Chosen, sources: NewSources, sites: ReadonlyAr
 export const withLeftOut = (sources: NewSources, parts: ReadonlyArray<SeenSource>): NewSources => {
   const keys = new Set(parts.map(keyOf));
   const isOther = (source: SeenSource): boolean => !keys.has(keyOf(source));
-  return { ...sources, new: sources.new.filter(isOther), known: [...sources.known.filter(isOther), ...parts] };
+  return { ...sources, new: sources.new.filter(isOther), joined: sources.joined.filter(isOther), known: [...sources.known.filter(isOther), ...parts] };
 };
