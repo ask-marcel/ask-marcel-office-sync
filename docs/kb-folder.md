@@ -38,6 +38,8 @@ kb/
                                     changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
+  .new-notes.jsonl                  notes that a run makes or moves aside and that no record knows yet (see Re-running);
+                                    it is gone after a run that got everything
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
   .kept-moves.json                  changed files that a stopped prune moved and that no run has named yet

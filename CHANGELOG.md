@@ -12,7 +12,17 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
-None.
+- `kb/.new-notes.jsonl` is new. It is there while a run works, after a run that was stopped, and while a source is not read completely.
+
+### Repaired
+
+- **The note of a run that was stopped by force does not stay for good.** When its item was deleted or renamed before the next run, no run
+  looked at that note again. The same is true for the files beside a note that the disk refused. They now go to `_archive/` when a run
+  has read all of the source. In doubt they stay, and `docs/re-running.md` names the cases. What an older version left is not
+  found: delete it by hand.
+- **A note does not get lost in `_archive/` when a run is stopped.** A run could be stopped by force just after it had moved an old note
+  there. When the item was then again as it was, or a chat was not in the list any more, no run wrote the note again, and nothing said
+  so. The next run now puts it back and says so. It was so in each source but the mailbox and the libraries.
 
 ## 0.6.0 (2026-12-29)
 
