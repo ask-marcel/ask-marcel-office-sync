@@ -24,7 +24,7 @@ describe('the package of ask-marcel-office-sync', () => {
   it('is not the package on npm that the README tells people not to use', async () => {
     const readme = await Bun.file(join(root, 'README.md')).text();
 
-    expect(readme).toContain('The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026.');
+    expect(readme).toContain('Do not install `ask-marcel-decant` from npm: it was the old name of this tool, and we do not publish it any more.');
     expect(readme).not.toContain(`\`${manifest.name}\` on npm`);
   });
 });

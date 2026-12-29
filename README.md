@@ -62,8 +62,9 @@ ask-marcel-office-sync get ./report.docx
 ```
 
 > [!WARNING]
-> Install only from the lines above. This tool is not on npm. The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026.
-> It is an old one: do not use it. Do not install `@ask-marcel/office-auth` from npm: it is not from this project.
+> Install only from the lines above. This tool is not on npm.
+> Do not install `ask-marcel-decant` from npm: it was the old name of this tool, and we do not publish it any more.
+> Do not install `@ask-marcel/office-auth` from npm: it is not from this project.
 
 ## What it copies
 
