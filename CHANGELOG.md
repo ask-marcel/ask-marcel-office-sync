@@ -13,14 +13,16 @@ line under `Unreleased` in the same pull request. A release gives that section t
 ### Changes for callers
 
 - **A full `update` can print a new line on stdout**: `new sources: <number>`. Find each line by its start.
-- A full `update` can take up to 3 minutes longer, one time in 24 hours. Another run can start in that time.
+- A full `update` can take up to 3 minutes longer, as a rule one time in 24 hours. After a look that Microsoft 365 did not
+  answer in time, the next look comes 6 hours later. Another run can start in that time. When it still holds `kb/` at the end
+  of the look, the update waits up to 50 seconds more.
 
 ### New
 
 - **A new channel of a team that you copy, and a new library of a site that you copy, come in by themselves** with the
-  next update. The report names them one time, under `## New in what you copy`. What you left out before stays out.
+  next update. The report names them one time, under `## New in what you copy`. What you left out stays out.
 - **`update` names what is new for you and not copied**, and copies nothing of it: a team with its site, a group
-  inbox, a site, a plan or a notebook. One time in 24 hours, after the copy, it looks, and writes
+  inbox, a site, a plan or a notebook. After the copy, as a rule one time in 24 hours, it looks, and writes
   the file `kb/.new-sources.json` ([docs/new-sources-file.md](docs/new-sources-file.md)). The report of the next run has the section
   `## New, not copied`. The first look gives only a number. The look makes about one request for each group, team and
   site that you can open, and two for each site in `kb/`.
