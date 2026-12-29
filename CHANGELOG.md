@@ -12,7 +12,27 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
+None.
+
+## 0.7.0 (2026-12-29)
+
+A run that is stopped by force could leave a note that no item has any more, or lose one in `_archive/`. The next runs now repair
+this by themselves, apart from a few cases, and say so.
+
+### How to update from 0.6.0
+
+- Install it and run `ask-marcel-office-sync update` as usual. No setting changes, and the update reads nothing again for it.
+- What 0.6.0 or an older version left behind, or moved to `_archive/`, is not found. Delete such a note by hand, or move it back.
+- When more than one computer uses the folder, update each of them. An older version neither writes nor reads the new list.
+- **From 0.5.0 or older:** first read `How to update` of the versions between. They are true for this version too.
+
+### Changes for callers
+
 - `kb/.new-notes.jsonl` is new. It is there while a run works, after a run that was stopped, and while a source is not read completely.
+- The screen can have two new sentences. One starts with `A run that was stopped, or a note that the disk refused, had left`, the other
+  with `A stopped run had moved`. They do not change the exit code.
+- A left note that goes to `_archive/` is not in a change file as a deleted item.
+- The README is short now. The details are in `docs/`, on GitHub only: they are not in the package.
 
 ### Repaired
 
@@ -23,6 +43,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A note does not get lost in `_archive/` when a run is stopped.** A run could be stopped by force just after it had moved an old note
   there. When the item was then again as it was, or a chat was not in the list any more, no run wrote the note again, and nothing said
   so. The next run now puts it back and says so. It was so in each source but the mailbox and the libraries.
+
+### Known limits
+
+- In some cases a note or a file of a stopped run still stays, for example an attachment of a note that was stopped two times, or a note
+  that waits longer than 60 days. `docs/re-running.md` names the known cases. In doubt, a left note is not moved.
 
 ## 0.6.0 (2026-12-29)
 

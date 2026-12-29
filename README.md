@@ -36,7 +36,7 @@ account, and a browser on a screen. Ask your IT team first: some companies block
 
 ```bash
 bun add --global ask-marcel-office-cli@3
-bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.6.0/ask-marcel-office-sync-0.6.0.tgz
+bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.7.0/ask-marcel-office-sync-0.7.0.tgz
 ```
 
 **2. Sign in.** A browser opens on the normal Microsoft page.
