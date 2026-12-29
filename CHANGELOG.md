@@ -12,20 +12,50 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
+None.
+
+## 0.8.0 (2026-12-30)
+
+`update` now looks, as a rule one time a day, for what is new for you in Microsoft 365, and names what you do not copy yet. A new channel or
+library of a team or site that you copy comes in by itself.
+
+### How to update from 0.7.0
+
+- Install it and run `ask-marcel-office-sync update` as usual. No setting changes, and the update reads nothing again for it.
+- The first look names nothing as new, because you left out some sources on purpose. The report of the next run gives only their number.
+- When more than one computer uses the folder, update each of them. An older version does not look, and its report does not name what is new.
+  Its `update --only` can end with 3 until a full `update` has copied a channel or a library that the look added.
+- **From 0.6.0 or older:** first read `How to update` of the versions between. They are true for this version too.
+
+### Changes for callers
+
 - **A full `update` can print a new line on stdout**: `new sources: <number>`. Find each line by its start.
-- A full `update` can take up to 3 minutes longer, as a rule one time in 24 hours. After a look that Microsoft 365 did not
-  answer in time, the next look comes 6 hours later. Another run can start in that time. When it still holds `kb/` at the end
-  of the look, the update waits up to 50 seconds more.
+- A full `update` can take up to 3 minutes longer, as a rule one time in 24 hours. After a look that Microsoft 365 did not answer in time,
+  the next look comes 6 hours later. Another run can start in that time. When it still holds `kb/` at the end of the look, the update
+  waits up to 50 seconds more. If your program stops an `update` after a fixed time, give it 4 minutes more. An `update` with `--only`
+  or `--skip` does not look.
+- `kb/.new-sources.json` is new ([docs/new-sources-file.md](https://github.com/ask-marcel/ask-marcel-office-sync/blob/main/docs/new-sources-file.md)).
+  It names each new source, with the options that copy it. Read it, and do not write it.
+- `kb/_sync-report.md` can have two new sections: `## New, not copied` and `## New in what you copy`.
+- The look can add a new channel or library to `kb/.chosen-sources.json`. Before, only a choice of the person did.
+  Such a part has the new field `joined`.
+- The exit codes stay the same. A look that fails does not change them.
 
 ### New
 
 - **A new channel of a team that you copy, and a new library of a site that you copy, come in by themselves** with the
-  next update. The report names them one time, under `## New in what you copy`. What you left out stays out.
+  next update. The report names them one time. What you left out stays out.
 - **`update` names what is new for you and not copied**, and copies nothing of it: a team with its site, a group
-  inbox, a site, a plan or a notebook. After the copy, as a rule one time in 24 hours, it looks, and writes
-  the file `kb/.new-sources.json` ([docs/new-sources-file.md](docs/new-sources-file.md)). The report of the next run has the section
-  `## New, not copied`. The first look gives only a number. The look makes about one request for each group, team and
+  inbox, a site, a plan or a notebook. It looks after the copy. A new team or group with no
+  site yet is first named as waiting. The look makes about one request for each group, team and
   site that you can open, and two for each site in `kb/`.
+
+### Known limits
+
+- The look does not find the site of a private channel, a Loop workspace, a OneDrive or a SharePoint list. For a person who can open
+  more than 1500 sites, it names no new site.
+- A new site can be one that is open to everybody in the company, and that you never used.
+- We tried the look with invented data only, not yet with a real account.
 
 ## 0.7.0 (2026-12-29)
 

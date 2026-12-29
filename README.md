@@ -36,7 +36,7 @@ account, and a browser on a screen. Ask your IT team first: some companies block
 
 ```bash
 bun add --global ask-marcel-office-cli@3
-bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.7.0/ask-marcel-office-sync-0.7.0.tgz
+bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.8.0/ask-marcel-office-sync-0.8.0.tgz
 ```
 
 **2. Sign in.** A browser opens on the normal Microsoft page.
@@ -54,6 +54,8 @@ ask-marcel-office-sync --mailbox --calendar --since-days 7
 
 Later, `ask-marcel-office-sync update` brings what is new. To choose sites, teams and chats from a list,
 run `ask-marcel-office-sync` alone.
+One time a day, `update` also [names the new teams, sites and plans](docs/run.md#new-sources-that-are-not-copied) that
+you can open and do not copy yet.
 
 **No sign-in yet?** Try it with one file of yours. It prints the path of the new Markdown file:
 
