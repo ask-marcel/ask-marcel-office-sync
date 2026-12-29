@@ -22,7 +22,7 @@ Everything that is not on the [front page](../README.md). A page can say "see Ti
 
 ## For a program that reads the files
 
-- [The change file](change-file.md), [the problem file](problems-file.md) and [the file of the chosen sources](chosen-sources-file.md)
+- [The change file](change-file.md), [the problem file](problems-file.md), [the file of the chosen sources](chosen-sources-file.md) and [the file of the new sources](new-sources-file.md)
 
 ## For a person who changes the code
 
