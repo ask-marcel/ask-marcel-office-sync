@@ -79,7 +79,7 @@ ask-marcel-office-sync get ./report.docx
 ## What it never does
 
 - **It never sends, changes or deletes something in your Microsoft 365.** One exception: to make a PDF of
-  slides that came with a mail, it puts a copy in your OneDrive, then tries to remove it. If that fails, the
+  slides that came with a mail or a group post, it puts a copy in your OneDrive, then tries to remove it. If that fails, the
   copy stays in the folder `.ask-marcel-temp`.
 - **It sends us nothing.** We have no server. An AI agent that reads the folder sends what it reads to its
   own company.
