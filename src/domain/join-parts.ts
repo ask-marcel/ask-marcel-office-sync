@@ -1,6 +1,7 @@
 import type { Chosen, ChosenSource } from './chosen-sources.ts';
 import { datedOn, withSource } from './chosen-sources.ts';
-import type { JoinedPart, NewSource, NewSources } from './new-sources.ts';
+import { keyOf } from './new-sources.ts';
+import type { JoinedPart, NewSource, NewSources, SeenSource } from './new-sources.ts';
 import type { SyncedSource } from './sync-state.ts';
 
 // A new channel of a team that is copied, and a new library of a site that is copied: the person chose that team or that site, so
@@ -34,4 +35,12 @@ export const joinParts = (chosen: Chosen, sources: NewSources, sites: ReadonlyAr
       joined: [...sources.joined, ...parts.map((part) => joinedOf(part, sources.lookedAt))],
     },
   };
+};
+
+// What a person saw in the list of a team or a site and did not choose. It can be younger than the last look, and no look may take it for
+// news then.
+export const withLeftOut = (sources: NewSources, parts: ReadonlyArray<SeenSource>): NewSources => {
+  const keys = new Set(parts.map(keyOf));
+  const isOther = (source: SeenSource): boolean => !keys.has(keyOf(source));
+  return { ...sources, new: sources.new.filter(isOther), known: [...sources.known.filter(isOther), ...parts] };
 };

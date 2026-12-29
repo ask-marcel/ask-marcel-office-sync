@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { NOTHING_CHOSEN } from './chosen-sources.ts';
-import { joinParts } from './join-parts.ts';
+import { joinParts, withLeftOut } from './join-parts.ts';
 import { NOTHING_SEEN } from './new-sources.ts';
 import type { NewSource } from './new-sources.ts';
 import type { SyncedSource } from './sync-state.ts';
@@ -34,5 +34,18 @@ describe('a new part of what the knowledge base holds', () => {
     const plan: NewSource = { kind: 'plan', id: 'p1', name: 'Launch', parent: TEAM, firstSeen: AT };
 
     expect(joinParts(NOTHING_CHOSEN, seen(library(), plan), [])).toBeUndefined();
+  });
+});
+
+describe('a part that the person saw and did not choose', () => {
+  it('is known one time and no longer new, and the rest stays', () => {
+    const parent = { kind: 'site' as const, id: 's1', name: 'Fair' };
+    const [one, other] = [
+      { kind: 'library' as const, id: 'd1', name: 'Photos', parent },
+      { kind: 'library' as const, id: 'd2', name: 'Plans', parent },
+    ];
+    const before = { ...NOTHING_SEEN, new: [one, other].map((part) => ({ ...part, firstSeen: '' })), known: [one, other] };
+
+    expect(withLeftOut(before, [one])).toEqual({ ...NOTHING_SEEN, new: [{ ...other, firstSeen: '' }], known: [other, one] });
   });
 });
