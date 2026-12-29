@@ -17,7 +17,7 @@ describe('a new part of what the knowledge base holds', () => {
     const joined = joinParts(NOTHING_CHOSEN, seen(part), [siteWith('s0', 'https://contoso.sharepoint.com/sites/other'), siteWith('s1', url)]);
 
     expect(joined?.chosen).toStrictEqual({
-      sources: [{ kind: 'site', id: 's1', name: 'Fair', webUrl: url, parts: [{ id: 'd1', name: 'Photos' }], since: '2026-12-02' }],
+      sources: [{ kind: 'site', id: 's1', name: 'Fair', webUrl: url, parts: [{ id: 'd1', name: 'Photos', joined: true }], since: '2026-12-02' }],
       asked: [],
     });
   });

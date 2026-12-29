@@ -10,7 +10,8 @@ const JOINS: ReadonlySet<string> = new Set(['channel', 'library']);
 type Part = NewSource & Pick<Required<NewSource>, 'parent'>;
 const isPart = (source: NewSource): source is Part => JOINS.has(source.kind) && source.parent !== undefined;
 
-const joinedOf = ({ kind, id, name, parent, firstSeen }: Part): JoinedPart => ({ kind, id, name, parent, firstSeen });
+// The time is the one of the look at which it joins: a choice that could not be written puts that off.
+const joinedOf = ({ kind, id, name, parent }: Part, firstSeen: string): JoinedPart => ({ kind, id, name, parent, firstSeen });
 
 export type Joining = { readonly chosen: Chosen; readonly after: NewSources };
 
@@ -21,7 +22,7 @@ export const joinParts = (chosen: Chosen, sources: NewSources, sites: ReadonlyAr
   if (parts.length === 0) return undefined;
   const entries = parts.map(({ id, name, parent }): ChosenSource => {
     const webUrl = parent.kind === 'site' ? sites.find((site) => site.id === parent.id)?.webUrl : undefined;
-    return { kind: parent.kind, id: parent.id, name: parent.name, ...(webUrl !== undefined && { webUrl }), parts: [{ id, name }] };
+    return { kind: parent.kind, id: parent.id, name: parent.name, ...(webUrl !== undefined && { webUrl }), parts: [{ id, name, joined: true }] };
   });
   const dated = datedOn({ sources: entries, asked: [] }, sources.lookedAt.slice(0, 10));
   return {
@@ -30,7 +31,7 @@ export const joinParts = (chosen: Chosen, sources: NewSources, sites: ReadonlyAr
       ...sources,
       new: sources.new.filter((source) => !isPart(source)),
       known: [...sources.known, ...parts.map(({ kind, id, name, parent }) => ({ kind, id, name, parent }))],
-      joined: [...sources.joined, ...parts.map(joinedOf)],
+      joined: [...sources.joined, ...parts.map((part) => joinedOf(part, sources.lookedAt))],
     },
   };
 };

@@ -10,6 +10,7 @@ import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import { createTeamReaderFake } from '../test-helpers/team-reader-fake.ts';
 import { ok } from '../domain/result.ts';
+import type { UpdateInput } from '../use-cases/update-when-stale.ts';
 import { buildDeps } from './build-deps.ts';
 import { readConfig } from './config.ts';
 
@@ -38,7 +39,7 @@ const storeFiles = (): FilesFake =>
   });
 
 // One full update as the command line builds it, on a day when Microsoft has the first `count` channels and libraries.
-const updateOn = async (files: FilesFake, now: string, count: number): Promise<void> => {
+const updateOn = async (files: FilesFake, now: string, count: number, more: Partial<UpdateInput> = {}): Promise<ReadonlyArray<string>> => {
   const [channels, drives] = [CHANNELS.slice(0, count), LIBRARIES.slice(0, count)];
   const open: OpenSourcesSeed = { teams: [TEAM], channels: { t1: channels }, sites: [SITE], libraries: { s1: drives } };
   const { runSync, tellNew } = buildDeps(readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' }), {
@@ -52,8 +53,10 @@ const updateOn = async (files: FilesFake, now: string, count: number): Promise<v
     prompt: createPromptFake(),
     clock: createClockFake(now),
   });
-  const input = { command: 'update' as const, driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false };
-  await tellNew({ input, ran: await runSync(input), hold: async (_, work) => ok(await work()) });
+  const input: UpdateInput = { command: 'update', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, ...more };
+  const ran = await runSync(input);
+  await tellNew({ input, ran, hold: async (_, work) => ok(await work()) });
+  return ran.ok ? ran.value.flatMap(({ notes }) => notes.failed.map(({ path }) => path)) : ['the run stopped'];
 };
 
 const heldIn = (files: FilesFake): ReadonlyArray<ReadonlyArray<string>> => {
@@ -75,5 +78,19 @@ describe('a new channel and a new library of what the knowledge base holds', () 
       ['d1', 'd3'],
     ]);
     expect(JSON.parse(files.written.get('kb/.chosen-sources.json') ?? '{}')).toMatchObject({ sources: [], asked: [] });
+  });
+
+  it('make no update of other kinds incomplete before the next full one', async () => {
+    const files = storeFiles();
+    await updateOn(files, '2026-12-01T08:00:00Z', 2);
+    await updateOn(files, '2026-12-02T08:00:00Z', 3);
+
+    expect(await updateOn(files, '2026-12-02T08:30:00Z', 3, { scope: { only: ['plan'] } })).toHaveLength(0);
+    expect(await updateOn(files, '2026-12-02T08:40:00Z', 3, { scope: { only: ['site'] } })).toHaveLength(0);
+    expect(await updateOn(files, '2026-12-02T09:00:00Z', 3)).toHaveLength(0);
+    expect(heldIn(files)).toEqual([
+      ['c1', 'c3'],
+      ['d1', 'd3'],
+    ]);
   });
 });

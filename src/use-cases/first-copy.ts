@@ -147,6 +147,9 @@ const lasts = ({ status }: Pick<RefusedPart, 'status'>): boolean => status !== u
 
 const refusedPart = (part: Part, refused: RefusedPart | undefined, today: string): Part => (refused === undefined || !lasts(refused) ? part : refusedOn(part, today));
 
+// A part that joined counts like a chosen one from the first run that tried it.
+const triedOnce = (part: Part): Part => ({ ...part, joined: undefined });
+
 type Settling = { readonly today: string; readonly landed: ReadonlySet<string>; readonly refused: ReadonlyMap<string, RefusedPart> };
 
 const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): { readonly source: ChosenSource | undefined; readonly run: SourceRun } => {
@@ -154,7 +157,7 @@ const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): {
   const left = held.parts.filter((part) => !settling.landed.has(part.id));
   // Every row of the run itself goes first, so that of two parts with one name each keeps its own.
   let told = left.filter((part) => settling.refused.has(part.id)).reduce((before, part) => withoutNote(before, part.name), run);
-  const parts = left.map((part) => {
+  const parts = left.map(triedOnce).map((part) => {
     const refused = settling.refused.get(part.id);
     if (refused === undefined) return part;
     const reason = partReason(held.kind, refused);

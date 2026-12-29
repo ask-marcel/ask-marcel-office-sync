@@ -52,7 +52,8 @@ value is absent.
 | `reason` | both | Why the last try brought nothing, with the words of the problem file. Absent when there was no try. |
 | `refused` | both | The days, three at most, on which Microsoft 365 gave a refusal that lasts. |
 | `asked` | both | The last of these days, or of the later days on which it was asked for. |
-| `parts` | `sources` | The missing libraries of a site or channels of a team: `id`, `name`, `reason`, `refused`, `asked`. |
+| `parts` | `sources` | The missing libraries of a site or channels of a team: `id`, `name`, `reason`, `refused`, `asked`, `joined`. |
+| `joined` | an entry of `parts` | `true` when the look for new sources added it, and no run has tried it yet. It is not missing until then. |
 | `unlisted` | `sources` | `true` when `parts` is there and you chose more of the source, but its list of libraries or channels is still to be read. |
 | `of` | `asked` | The groups or sites whose own list is missing, when the others gave theirs. The same fields as `parts`. |
 | `open` | both | `true` when you must still choose the libraries or channels. |
@@ -61,7 +62,8 @@ value is absent.
 
 An entry is missing, except when `refused` has three days. Then you have no access to it, or Microsoft
 365 cannot give it. The same holds for each entry of `parts` and `of`; when none of them is missing, the
-source misses nothing.
+source misses nothing. A part with `joined` is not missing either: you did not choose it, and the next full update
+copies it. So a run that leaves out its kind says nothing of it.
 
 With `unlisted`, the `refused`, `asked` and `reason` of the entry are about its list only, and each part counts by
 itself. The source is missing when one of its parts is missing, or when the list has not three days in `refused`.
