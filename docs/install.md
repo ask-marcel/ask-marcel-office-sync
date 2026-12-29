@@ -26,8 +26,8 @@ bun install
 bun run sync --help
 ```
 
-The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
-do not use it. This tool is not on npm: `package.json` is marked `private`, because the libraries in `vendor/`
+Do not install `ask-marcel-decant` from npm: it was the old name of this tool, and we do not publish it any more.
+This tool is not on npm: `package.json` is marked `private`, because the libraries in `vendor/`
 are not in a registry.
 
 ### Change from the version with the old name
