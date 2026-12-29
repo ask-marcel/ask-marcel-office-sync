@@ -81,37 +81,6 @@ program (step 2). When the first run was cut off just before it wrote the notice
 Each such run writes the notice when it is not there, also in a knowledge base that `decant` never used. So leave
 `kb/.decant.json` where it is: it is harmless.
 
-ask-marcel-office-sync does not read Outbox for changes. Thus a new flag on a message in that folder does not
-write its thread again.
-
-When a message is deleted, or moved out of a folder that ask-marcel-office-sync reads, the next run writes its
-thread again. A message that you move to Deleted Items stays in the note, and its line names Deleted
-Items. A message that the mailbox no longer holds goes out of the note. When you delete a message
-from Deleted Items, the next run writes its thread again without it.
-
-When ask-marcel-office-sync writes a thread again, each file that the thread no longer holds goes to
-`kb/_archive/<day of the run>/`, at the path that it had in `kb/`. An example is the attachment of a
-deleted message. The report names each file with `no longer in the thread`. When the mailbox holds
-no message of a thread, the note and all the files of the thread go to `_archive/` together. The
-report names the note with `no message left at the source`.
-
-When ask-marcel-office-sync cannot read a file that a thread holds, it keeps that file and its card as they are.
-This also applies to all the files of a message when ask-marcel-office-sync cannot read the list of its files. The
-report names the failure, and the next run writes the thread again. ask-marcel-office-sync moves the other files
-that the thread no longer holds as usual.
-
-ask-marcel-office-sync can fail to move a file, for example a file that is open on Windows. Such a file stays in the
-thread, and the next write of the thread tries again. When the note of a thread with no message
-cannot move, ask-marcel-office-sync keeps the thread. It tries again on the next run, three times in all. When the
-note moves but a different file of the thread does not move, ask-marcel-office-sync writes the path of that file in
-`kb/.sync-aside.json`. At the start of each run, ask-marcel-office-sync tries again to move that file.
-
-Each file in a thread keeps the name that it got first, also a file with only a card, and also a
-linked document. A new file does not get the name of a file that the thread holds. This rule also
-applies after a message before it goes, and after a message moves to another folder. The note also
-keeps its first name. When the state file is missing, ask-marcel-office-sync finds the folder of each thread by the
-id in the name of the folder.
-
 ### What a To Do sync writes
 
 One markdown file per task. ask-marcel-office-sync files each task under the day that it is due, or under `undated/`
