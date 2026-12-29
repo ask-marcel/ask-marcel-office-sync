@@ -17,7 +17,7 @@ Get ask-marcel-office-sync in one of three ways:
 - **From a release.** The first line of [Start in three steps](../README.md#start-in-three-steps) installs the sign-in, the
   second this tool. The address there is always the one of the newest release.
 - **From a clone of this repo**, to change the code. There, `bun run sync` replaces `ask-marcel-office-sync` in the
-  commands below, and `bun test` runs the suite:
+  commands of [Run](run.md#run), and `bun test` runs the suite:
 
 ```bash
 git clone https://github.com/ask-marcel/ask-marcel-office-sync.git
