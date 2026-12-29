@@ -1,5 +1,7 @@
 # Get one file or one conversation
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### Get one file or one mail conversation
 
 `ask-marcel-office-sync get` gets one item, not a full source. It takes one value:

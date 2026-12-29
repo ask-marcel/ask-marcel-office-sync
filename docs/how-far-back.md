@@ -1,5 +1,7 @@
 # How far back it reads
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### How far back
 
 The first run that has something to sync asks how far back to reach: a day such as `2025-01-01`, a
@@ -13,7 +15,7 @@ edit, an event by the day it starts (a recurring series is kept whatever day it 
 be running still). To Do lists, Planner plans, SharePoint lists and the people directory always
 come whole: they say how things stand now, and a board missing its old open tasks would mislead.
 ask-marcel-office-sync finds these dates in UTC, and the dates of calendar events in the zone of the knowledge base
-(see Time zone).
+(see [Time zone](run.md#time-zone)).
 
 To move the day, run once with `--since`, which keeps the new day for every run after it:
 
@@ -49,7 +51,7 @@ from 0 to 36500. Each other value stops the run with exit code 2.
 - One run cannot have `--since` and `--since-days` together. The run stops with exit code 2.
 - A dry run uses the window and keeps nothing.
 - When the window moves forward, ask-marcel-office-sync deletes nothing. What is already in `kb/` stays until a
-  prune deletes it (see Prune old notes).
+  prune deletes it (see [Prune old notes](prune.md#prune-old-notes)).
 - A `kb/.sync-settings.json` written before this option, with a day or `all`, stays valid.
 
 For the mailbox and for Teams channels, ask-marcel-office-sync sends the day to Microsoft Graph. Thus a first run

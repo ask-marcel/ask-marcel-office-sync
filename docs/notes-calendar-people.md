@@ -1,5 +1,7 @@
 # Calendar and people in the copy
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### What a calendar sync writes
 
 One file per event as the calendar holds it: a single meeting, a recurring series as one file
@@ -89,7 +91,7 @@ each is left out and named in the report as such.
 ask-marcel-office-sync also reads an invitation (`.ics`) that an event carried, as it does for a mail. The file
 shows the subject, the time, the location, the organizer, the attendees and the other fields of a mailed invitation.
 The first run walks the whole calendar and writes the events starting on or after the kept day, and
-every recurring series whatever day it began (see How far back). The cursor moves only once every
+every recurring series whatever day it began (see [How far back](how-far-back.md#how-far-back)). The cursor moves only once every
 event the delta reported has landed.
 
 #### The agenda

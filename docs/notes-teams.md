@@ -1,5 +1,7 @@
 # Teams in the copy: channels and chats
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ### What a Teams sync writes
 
 A Team is chosen the way a site is, and then asked which of its channels to take the way a site is
@@ -46,7 +48,7 @@ When a channel is read whole and a post of the copy is not in it, ask-marcel-off
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
 If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
-If a run was stopped by force, or the disk refused a write, a file can be left or be missing: see [Re-running](#re-running).
+If a run was stopped by force, or the disk refused a write, a file can be left or be missing: see [Re-running](re-running.md#re-running).
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
@@ -121,7 +123,7 @@ Here is the budget.
 Look: ![picture](2026-11-13/_inline/1794536430123-1.png)
 ```
 
-The day and the hour of a message are in the zone of the knowledge base (see Time zone). ask-marcel-office-sync does
+The day and the hour of a message are in the zone of the knowledge base (see [Time zone](run.md#time-zone)). ask-marcel-office-sync does
 not write the entries that Teams adds (a call, a member added, a topic change). A chat that has only
 these entries gets no file.
 

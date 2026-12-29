@@ -1,5 +1,23 @@
 # The folder that it makes
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
+The job is to keep what a reader can use and to leave out the rest: Outlook's link wrappers were a
+third of one vault by weight, a notification's icons are named by machine ids nothing can read, and
+a picture's words belong under the picture rather than in a file of their own. What lands in `kb/`
+is what a reader, or an agent, can actually use.
+
+It syncs **SharePoint document libraries**, your **Outlook mailbox** (one markdown file per
+conversation, with its attachments and the SharePoint files it links to), your **Microsoft To Do
+lists** (one markdown file per task), the **channels of the Teams you belong to** (one markdown
+file per post, with its replies beneath it), the **people directory** (one markdown file per
+colleague, plus the org chart), your **Outlook calendar** (one markdown file per event, with what
+it carried beside it), the **OneNote notebooks** of your sites and your own (one markdown file
+per page), the **lists of your SharePoint sites** (one markdown table per list), your
+**Planner plans** (one markdown file per task under its bucket, plus the board as one table) and
+your **Teams chats** (one markdown file for each chat and day, with the files and the pictures of
+its messages beside it).
+
 ## What lands in `kb/`
 
 ```
