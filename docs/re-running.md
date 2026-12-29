@@ -1,5 +1,7 @@
 # Run it again: changes, stops and repairs
 
+The front page is the [README](../README.md), and all pages are in [this list](README.md).
+
 ## Re-running
 
 Each run stores the cursor Graph gives it, so a second run reads only what changed: an unchanged
