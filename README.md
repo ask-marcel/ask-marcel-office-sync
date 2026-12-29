@@ -81,45 +81,6 @@ program (step 2). When the first run was cut off just before it wrote the notice
 Each such run writes the notice when it is not there, also in a knowledge base that `decant` never used. So leave
 `kb/.decant.json` where it is: it is harmless.
 
-**The rows.** Each pruned unit gives one row with `"kind": "pruned"` in the change file. `ask-marcel-office-sync
-prune` writes its own `kb/_runs/<stamp>/changes.jsonl` and prints the `changes:` line. A sync that
-prunes writes the rows after its own rows, in the same file.
-
-**Files of stopped runs.** A run that was killed during a write can leave a file with a name that ends in `.~` and
-six characters. It holds the text of the note, for example an old mail. A prune deletes each such file in
-the folder of the knowledge base whose last write was before yesterday, whatever `--prune-skip` leaves out.
-The output counts them on a line of their own, `leftover files`, and a dry run gives their names. When the folder cannot be listed, this line says so and no such file is deleted.
-
-**No return with no cause.** Each state that a prune changes keeps the limit day of its last prune
-(`"prunedBefore"`). When ask-marcel-office-sync reads a source whole (a refused cursor, a lost cursor file, the
-4,000-mail rule, To Do, Planner and OneNote at each run), it does not write again a unit that the
-state does not hold and that a prune would delete now. A unit with a cause comes back in full, with an
-`added` row: a new reply in the thread, a new post, an open flag, a later end, a task opened again, an
-edit of a page or of a file. A day of a chat comes back only with an earlier day that you give by
-hand. A run that reaches further back than the cursors, with a day that you give by hand, removes the
-mark of the mailbox, the calendar, a group inbox, a team, the chats or a site, and gets the old units
-again. For a site, one library that reaches further back removes the mark of each library of the site.
-A day removes the mark one time for each library, channel and chat, and one time for a source with no such parts. A
-prune after that run counts again, also while Microsoft 365 still refuses one of them (`"reachedBack"` in the state).
-The prune also notes the first day that `kb/.sync-settings.json` keeps then. So a prune made after you gave a day
-counts, also when no run could read the source back to that day yet.
-
-**A prune that stops.** The prune first moves the files that you changed, then it writes the rows, then the state, then it deletes the files.
-The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
-the state was saved, the next prune deletes these files first. A file that ask-marcel-office-sync cannot delete goes
-into `kb/.sync-aside.json`, the run ends with exit code 3, and the next run tries to delete it again.
-A second prune with the same number deletes nothing.
-
-The output gives one line for each source and one total line:
-
-```text
-Mailbox: 12 pruned, 3 kept by a rule, 4.2 MB freed
-prune: 20 pruned, 5 kept by a rule, 6.1 MB freed
-```
-
-A prune reads and deletes nothing outside the folder of the knowledge base. It does not follow a link
-or a junction out of that folder.
-
 ## What lands in `kb/`
 
 ```
