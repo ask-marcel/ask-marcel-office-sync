@@ -15,7 +15,7 @@ import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import { buildDeps } from './build-deps.ts';
 import { readConfig } from './config.ts';
-import { parseOptions, timeLimitOf } from './options.ts';
+import { asksMailAlone, parseOptions, timeLimitOf } from './options.ts';
 import type { Options } from './options.ts';
 import { createWatchSources } from './watch-sources.ts';
 
@@ -36,6 +36,15 @@ describe('the option of the time', () => {
     expect([timeLimitOf(optionsOf('update', '--time-limit', '7'), false), timeLimitOf(optionsOf('update', '--time-limit', '7'), true)]).toStrictEqual([7, 7]);
     expect(timeLimitOf(optionsOf('update', '--time-limit', '0'), false)).toBeUndefined();
     expect([timeLimitOf(optionsOf(), false), timeLimitOf(optionsOf('--mailbox', '--yes'), false)]).toStrictEqual([undefined, undefined]);
+  });
+
+  it('an update of the mailbox alone has no other source to leave time for', () => {
+    expect([['--only', 'mailbox'], ['--only', 'mailbox,calendar'], ['--skip', 'calendar'], []].map((words) => asksMailAlone(optionsOf('update', ...words)))).toStrictEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('is a whole number of minutes, and belongs to an update', () => {

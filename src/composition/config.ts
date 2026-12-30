@@ -20,6 +20,7 @@ export type Config = {
   readonly downloadTimeoutMs?: number;
   // When the run ends by itself, counted from the start of the program. Absent, it goes on to its end.
   readonly timeLimitMs?: number;
+  readonly isMailAlone?: boolean;
 };
 
 export type ConfigInput = {
@@ -43,6 +44,7 @@ export type ConfigInput = {
   readonly machineTimezone: string;
   readonly convertTimeoutSeconds?: number;
   readonly timeLimitMinutes?: number;
+  readonly isMailAlone?: boolean;
 };
 
 // How long one file may take to convert when the run named no limit: long enough for a workbook of
@@ -88,6 +90,9 @@ const rootRefusalFor = (kbRoot: string, input: ConfigInput): string | undefined 
     : `the folder ${folder} has ${folder.length} characters, and ask-marcel-office-sync needs ${ROOM_BELOW_ROOT} below it: use a folder of at most ${most} characters`;
 };
 
+const timeOf = ({ timeLimitMinutes, isMailAlone }: ConfigInput): Pick<Config, 'timeLimitMs' | 'isMailAlone'> =>
+  timeLimitMinutes === undefined ? {} : { timeLimitMs: timeLimitMinutes * 60_000, isMailAlone };
+
 // The only module that reads the environment: every other layer takes its values as parameters, so
 // nothing downstream depends on process.env, and the composition root stays testable.
 export const readConfig = (input: ConfigInput): Config => {
@@ -100,7 +105,7 @@ export const readConfig = (input: ConfigInput): Config => {
     interactive: input.interactive,
     timezone: input.timezone === '' ? (input.storedTimezone ?? input.machineTimezone) : input.timezone,
     convertTimeoutSeconds: input.convertTimeoutSeconds ?? CONVERT_TIMEOUT_SECONDS,
-    ...(input.timeLimitMinutes === undefined ? {} : { timeLimitMs: input.timeLimitMinutes * 60_000 }),
+    ...timeOf(input),
     downloadTimeoutMs: Number(input.env['ASKMARCEL_BINARY_TIMEOUT_MS'] ?? 0) || undefined,
   };
 };

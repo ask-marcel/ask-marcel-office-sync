@@ -609,7 +609,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // One time for all the sources of a run.
   const time = createRunTime(
     given(overrides.runClock, () => () => performance.now()),
-    config.timeLimitMs
+    { limitMs: config.timeLimitMs, isMailAlone: config.isMailAlone }
   );
   const syncMailbox = lastTries.fromZero(
     createSyncMailbox({

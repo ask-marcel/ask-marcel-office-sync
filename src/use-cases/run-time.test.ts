@@ -1,12 +1,12 @@
 import { expect, it } from 'bun:test';
 import { createRunTime, waitingNotes } from './run-time.ts';
 
-const at = (limitMs?: number): { readonly time: ReturnType<typeof createRunTime>; readonly set: (ms: number) => void } => {
+const at = (limitMs?: number, isMailAlone?: boolean): { readonly time: ReturnType<typeof createRunTime>; readonly set: (ms: number) => void } => {
   let now = 0;
   const set = (ms: number): void => {
     now = ms;
   };
-  return { time: createRunTime(() => now, limitMs), set };
+  return { time: createRunTime(() => now, { limitMs, isMailAlone }), set };
 };
 
 it('mail ends by itself at half of the run and is stopped a little later, so the other sources get their turn', () => {
@@ -21,6 +21,16 @@ it('mail ends by itself at half of the run and is stopped a little later, so the
   expect(ends(500)).toStrictEqual([true, false, 100, 500]);
   expect(ends(899)).toStrictEqual([true, false, -299, 101]);
   expect(ends(900)).toStrictEqual([true, true, -300, 100]);
+});
+
+it('mail alone has the whole run, since no source waits for its turn', () => {
+  const { time, set } = at(1000, true);
+  const mail = time.of('mailbox');
+  set(899);
+  const before = [mail?.isOver(), time.leftFor('mailbox')];
+  set(900);
+
+  expect([before, mail?.isOver()]).toStrictEqual([[false, 101], true]);
 });
 
 it('one conversation has less than a third of the run, and never more than its source', () => {

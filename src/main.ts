@@ -11,7 +11,7 @@ import { readKeptConfig } from './composition/kept-zone.ts';
 import { OLD_LOCK_FILE, takeOverOldFiles } from './composition/old-names.ts';
 import { readConfig } from './composition/config.ts';
 import type { Config, ConfigInput } from './composition/config.ts';
-import { asksAPerson, lockCommand, parseOptions, timeLimitOf, USAGE } from './composition/options.ts';
+import { asksAPerson, asksMailAlone, lockCommand, parseOptions, timeLimitOf, USAGE } from './composition/options.ts';
 import type { Options } from './composition/options.ts';
 import { MB, runInputOf } from './composition/run-input.ts';
 import { stoppedLine } from './composition/stopped-line.ts';
@@ -86,6 +86,7 @@ const run = async (): Promise<number> => {
     timezone: options.value.timezone,
     convertTimeoutSeconds: options.value.convertTimeoutSeconds,
     timeLimitMinutes: timeLimitOf(options.value, process.stdout.isTTY === true),
+    isMailAlone: asksMailAlone(options.value),
     machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
   const { kbRoot, rootRefusal } = readConfig(input);
