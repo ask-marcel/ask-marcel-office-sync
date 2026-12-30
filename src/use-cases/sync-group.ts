@@ -57,7 +57,7 @@ import type { LastTries } from './last-tries.ts';
 import type { Files, RemoveFolder } from './ports/files.ts';
 import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
 import { isDueAgain, unfinishedReason } from './read-messages.ts';
-import { TIME_OVER, waitingNotes } from './run-time.ts';
+import { TIME_OVER, oneAtLeast, waitingNotes } from './run-time.ts';
 import type { SourceTime } from './run-time.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -446,6 +446,7 @@ const render = async (
   let summary = EMPTY;
   let notes = NO_NOTES;
   const place = await placeOf(deps, input, root);
+  const timed = { ...input, time: input.time && oneAtLeast(input.time) };
   const gone = await unlisted(deps, input, current, place, listing);
   // The rows of the threads gone first: the saves below hold them out of the state.
   const goneRows = await recordRows(
@@ -467,7 +468,7 @@ const render = async (
     input.concurrency,
     async (thread) => {
       deps.progress.begin(thread.topic);
-      const outcome = await renderOne(deps, input, current, place, thread);
+      const outcome = await renderOne(deps, timed, current, place, thread);
       deps.progress.step(thread.topic);
       return outcome;
     },

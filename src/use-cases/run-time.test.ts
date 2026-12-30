@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { createRunTime, waitingNotes } from './run-time.ts';
+import { createRunTime, oneAtLeast, waitingNotes } from './run-time.ts';
 
 const at = (limitMs?: number, isMailAlone?: boolean): { readonly time: ReturnType<typeof createRunTime>; readonly set: (ms: number) => void } => {
   let now = 0;
@@ -63,4 +63,47 @@ it('what waited is one line, in the words of its source', () => {
     [{ path: '1 thread', reason }],
     [{ path: '2 conversations', reason }],
   ]);
+});
+
+it('a part of the time starts when it is asked for, and never goes past the time of its source', () => {
+  const { time, set } = at(1000);
+  const mail = time.of('mailbox');
+  const early = mail?.partOf(0.4);
+  set(400);
+  const late = mail?.partOf(0.4);
+  const ends = (ms: number): ReadonlyArray<unknown> => {
+    set(ms);
+    return [early?.(), late?.()];
+  };
+
+  expect([ends(199), ends(200), ends(499), ends(500)]).toStrictEqual([
+    [false, false],
+    [true, false],
+    [true, false],
+    [true, true],
+  ]);
+});
+
+it('the time of the run is used up when the sources after mail must end, and never without a limit', () => {
+  const { time, set } = at(1000);
+  set(899);
+  const before = time.isSpent();
+  set(900);
+
+  expect([before, time.isSpent(), at().time.isSpent()]).toStrictEqual([false, true, false]);
+});
+
+it('one thread is taken up in each run with a little time of its own, also when the time of its source is over', () => {
+  const { time, set } = at(1000);
+  set(550);
+  const mail = time.of('mailbox');
+  const one = mail && oneAtLeast(mail);
+  expect([one?.isOver(), one?.isOver()]).toStrictEqual([false, true]);
+  const [first, second] = [one?.ofThread(), one?.ofThread()];
+
+  expect([first?.(), second?.()]).toStrictEqual([false, true]);
+  set(599);
+  expect(first?.()).toBe(false);
+  set(600);
+  expect(first?.()).toBe(true);
 });

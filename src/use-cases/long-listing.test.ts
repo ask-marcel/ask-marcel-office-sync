@@ -12,7 +12,7 @@ import type { KeptDisk } from '../test-helpers/slow-conversation.ts';
 import { createRunTime } from './run-time.ts';
 import { createSyncMailbox } from './sync-mailbox.ts';
 
-// Runs of 24 minutes on a mailbox whose folders take longer to read than mail has in one: each run must get further.
+// Runs of 24 minutes, of which mail has 12, on a mailbox whose folders take longer to read than mail has in one: each run must get further.
 
 const MINUTE = 60_000;
 const LIMIT = 24 * MINUTE;
@@ -89,15 +89,14 @@ it('ten folders of two minutes each are read in two runs, and the mail of the fi
   const first = await runOnce(world);
 
   // Mail is stopped after 14.4 minutes, so it must end before.
-  expect([first.minutes, cursorsOf(first), first.failed, first.isComplete]).toStrictEqual([12, 6, ['4 folders', '6 conversations'], false]);
-  // One of them has its headers, and the next run asks for those of the others.
-  expect([first.state.pending.length, Object.keys(first.state.unresolved ?? {}).length]).toStrictEqual([1, 5]);
+  expect([first.minutes, cursorsOf(first), first.failed, first.isComplete]).toStrictEqual([10, 5, ['5 folders'], false]);
+  expect(Object.keys(first.state.threads)).toHaveLength(5);
 
   const second = await runOnce(world);
 
-  // The four that waited come first.
-  expect(second.asked.slice(0, 4)).toStrictEqual(['f6:1', 'f7:1', 'f8:1', 'f9:1']);
-  expect([second.minutes, cursorsOf(second)]).toStrictEqual([12, 10]);
+  // Those that waited come first.
+  expect(second.asked).toStrictEqual(['f5:1', 'f6:1', 'f7:1', 'f8:1', 'f9:1']);
+  expect([cursorsOf(second), Object.keys(second.state.threads).length]).toStrictEqual([10, 10]);
 });
 
 it('one folder that takes longer than a run goes on at the page where it was', async () => {
@@ -105,9 +104,9 @@ it('one folder that takes longer than a run goes on at the page where it was', a
   const runs = [await runOnce(world), await runOnce(world), await runOnce(world)];
 
   expect(runs.flatMap(({ asked }) => asked)).toStrictEqual(Array.from({ length: 15 }, (_, at) => `inbox:${String(at + 1)}`));
-  expect(runs.map(({ minutes }) => minutes)).toStrictEqual([12, 12, 6]);
-  expect(runs.map(({ state }) => state.folders['inbox']?.deltaLink)).toStrictEqual(['inbox:7', 'inbox:13', 'inbox:end']);
-  expect(runs[0]?.failed).toStrictEqual(['1 folder', '6 conversations']);
+  expect(runs.map(({ minutes }) => minutes)).toStrictEqual([10, 10, 10]);
+  expect(runs.map(({ state }) => state.folders['inbox']?.deltaLink)).toStrictEqual(['inbox:6', 'inbox:11', 'inbox:end']);
+  expect(runs[0]?.failed).toStrictEqual(['1 folder']);
   // Everything is in at the end, each conversation one time.
   expect(Object.keys(runs[2]?.state.threads ?? {})).toHaveLength(15);
   expect(runs[2]?.state.pending).toStrictEqual([]);
@@ -118,13 +117,14 @@ it('new conversations whose headers take longer than a run are all in after some
   const world = { disk: createKeptDisk(), pages: { inbox: 1 }, page: 1, mails: 100, headers: 15 };
   const first = await runOnce(world);
 
-  expect([first.minutes < 14.4, Object.keys(first.state.unresolved ?? {}).length, first.failed]).toStrictEqual([true, 52, ['100 conversations']]);
+  expect([first.minutes < 14.4, Object.keys(first.state.unresolved ?? {}).length, first.failed]).toStrictEqual([true, 90, ['90 conversations']]);
   expect(first.isComplete).toBe(false);
 
-  const later = [await runOnce(world), await runOnce(world), await runOnce(world)];
+  let last = first;
+  for (let run = 0; run < 9; run += 1) last = await runOnce(world);
 
-  expect(Object.keys(later[2]?.state.threads ?? {})).toHaveLength(100);
-  expect([later[2]?.state.unresolved, later[2]?.isComplete]).toStrictEqual([undefined, true]);
+  expect(Object.keys(last.state.threads)).toHaveLength(100);
+  expect([last.state.unresolved, last.isComplete]).toStrictEqual([undefined, true]);
 });
 
 it('the search for lost mail leaves time for the new mail, and goes on in the next run', async () => {
@@ -138,12 +138,12 @@ it('the search for lost mail leaves time for the new mail, and goes on in the ne
   const world = { disk, pages: { inbox: 9 }, page: 120 };
   const first = await runOnce(world);
 
-  // Four pages of the search in a third of the run, then the page with the new mail.
-  expect(first.asked).toStrictEqual(['inbox:1', 'inbox:2', 'inbox:3', 'inbox:4', 'inbox:9']);
-  expect(first.state.lostMail?.at).toStrictEqual([{ id: 'inbox', next: 'inbox:5' }]);
+  // Two pages of the search in its part of the time, then the page with the new mail.
+  expect(first.asked).toStrictEqual(['inbox:1', 'inbox:2', 'inbox:9']);
+  expect(first.state.lostMail?.at).toStrictEqual([{ id: 'inbox', next: 'inbox:3' }]);
   expect(first.failed).toStrictEqual(['the search for mail that is missing, folder Folder inbox']);
 
   const second = await runOnce(world);
 
-  expect(second.asked.slice(0, 2)).toStrictEqual(['inbox:5', 'inbox:6']);
+  expect(second.asked.slice(0, 2)).toStrictEqual(['inbox:3', 'inbox:4']);
 });

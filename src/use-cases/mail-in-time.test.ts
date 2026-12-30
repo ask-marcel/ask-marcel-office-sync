@@ -145,7 +145,7 @@ describe('a conversation whose time is over', () => {
     let given: RenderThreadInput['isOver'];
     await run({
       state: stateOf(['old'], { pending: ids('old') }),
-      time: { isOver: () => false, ofThread: () => mine },
+      time: { isOver: () => false, partOf: () => () => false, ofThread: () => mine },
       outcome: (id, input) => {
         given = input.isOver;
         return written(id);
@@ -159,7 +159,7 @@ describe('a conversation whose time is over', () => {
 describe('the time for mail', () => {
   it('leaves what it did not reach in its place, and says how many in one line', async () => {
     let done = 0;
-    const time = { isOver: () => done >= 1, ofThread: () => () => false };
+    const time = { isOver: () => done >= 1, partOf: () => () => false, ofThread: () => () => false };
     const outcome = (id: string): RenderThreadOutcome => {
       done += 1;
       return written(id);

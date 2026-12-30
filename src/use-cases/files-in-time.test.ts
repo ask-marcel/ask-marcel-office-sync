@@ -69,7 +69,7 @@ const runOnce = async (disk: KeptDisk, { attachments = FILES, mail = {}, links =
     convertFile: createConvertFile({ reader: drive, files, clock, logger, progress }),
   });
   const sync = createSyncMailbox({ reader, files, renderThread, clock, logger, progress, kbRoot: 'kb', timezone: 'Europe/Paris' });
-  const time = { isOver: () => false, ofThread: () => () => isOverAtOnce || clock.now() >= 500_000 };
+  const time = { isOver: () => false, partOf: () => () => false, ofThread: () => () => isOverAtOnce || clock.now() >= 500_000 };
   const ran = await sync({ maxBytes: 1_000_000, dryRun: false, concurrency: 1, time });
   const state = parseMailboxState(JSON.parse(disk.written.get(STATE) ?? 'null'));
   if (!ran.ok || !state.ok) throw new Error('the run did not end well');
