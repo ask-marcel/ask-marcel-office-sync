@@ -4,7 +4,7 @@
 // and ends when its input ends.
 import { commands } from '@ask-marcel/office-read';
 import { formatError } from '../domain/utilities/format-error.ts';
-import { linesOf } from './lines-of.ts';
+import { flushed, linesOf } from './lines-of.ts';
 import { watchParent } from './watch-parent.ts';
 
 type Run = (graph: unknown, params: Record<string, string>) => Promise<unknown>;
@@ -59,7 +59,7 @@ export const runBodyChild = async (registry?: Registry): Promise<never> => {
   const out = Bun.stdout.writer();
   const say = (line: string): void => {
     out.write(`${line}\n`);
-    void out.flush();
+    void flushed(out);
   };
   await answerBodies({ say, next }, registry);
   watch.terminate();

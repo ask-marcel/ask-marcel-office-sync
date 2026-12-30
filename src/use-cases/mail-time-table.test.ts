@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import { emptyMailboxState, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { MailboxState } from '../domain/mail-state.ts';
@@ -126,7 +127,7 @@ describe.each(CASES)('$folders folders, a $large large conversation, $queue queu
     // No run only lists while something waits.
     expect(runs.filter(({ written, state, bodies }) => written === 0 && bodies.length === 0 && state.pending.length > 0)).toStrictEqual([]);
     // Everything is there, and nothing waits.
-    expect(Object.keys(last?.state.threads ?? {}).toSorted()).toStrictEqual([...wanted, BIG_THREAD].toSorted());
+    expect(Object.keys(last?.state.threads ?? {}).toSorted(compareText)).toStrictEqual([...wanted, BIG_THREAD].toSorted(compareText));
     expect([last?.state.pending, last?.state.unresolved, last?.state.retry]).toStrictEqual([[], undefined, {}]);
     // Each mail was read one time, in all the runs together.
     const bodies = runs.flatMap((run) => run.bodies);
