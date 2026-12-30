@@ -117,6 +117,24 @@ writes nothing more and stops with exit code 4. All that it saved stays, and a l
 The folder must let a run change the time of a file. On a disk that refuses this, a run that works looks gone after 5
 minutes, and it stops when a run from another place takes the lock.
 
+### An update that nobody watches ends by itself
+
+An `update` that does not run in a terminal ends by itself after 24 minutes. A program that starts it and stops it after 30 minutes thus
+finds a run that ended well, with its report. Use `--time-limit <minutes>` for another limit, and `--time-limit 0` for none. In a terminal
+there is no limit when you give none.
+
+```bash
+ask-marcel-office-sync update --time-limit 8
+```
+
+- The mailbox is read first. It begins no new conversation after half of the time, and stops after 60 percent of it. Thus the calendar, the
+  chats and the files get their turn in each run.
+- One conversation gets 30 percent of the time at most (see [A conversation that takes too long](notes-mail.md#a-conversation-that-takes-too-long)).
+- What is not read stays queued. The next run goes on there. `kb/_sync-report.md` names each source, and how much waits.
+- A run with something that waits ends with code 3.
+- After its last source, the run writes its report. A look for new sources can then take up to 4 minutes more. It is not in the limit.
+- A run of a first copy without `update` has no limit.
+
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 
 ```bash
@@ -254,8 +272,10 @@ the kind of source. It gives no name, no address and no content, so a log shows 
 start: 2026-11-17T09:00:04.512Z chats
 wait: 2026-11-17T09:01:10.007Z chats 60 s, Microsoft is busy or does not answer
 still: 2026-11-17T09:05:04.530Z chats 214/6900
+still: 2026-11-17T09:06:02.118Z mailbox 3/40, reading message 37 of 275
 busy: 2026-11-17T09:12:03.418Z chats, Microsoft asks for a wait of 3600 s, too long for this run
 stop: 2026-11-17T09:12:41.930Z chats, Microsoft was busy or silent for too long
+stop: 2026-11-17T09:14:24.004Z mailbox, its time in this run was over, at 3/40, reading message 98 of 275
 ```
 
 
@@ -369,6 +389,7 @@ libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes 
 | `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see [How far back](how-far-back.md#how-far-back)) |
 | `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see [A window that moves](how-far-back.md#a-window-that-moves)) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
+| `--time-limit <minutes>` | Only with `update`: end by itself after this time, and go on in the next update. `0` is no limit. Default: 24 when the run is not in a terminal, else no limit (see [An update that nobody watches ends by itself](#an-update-that-nobody-watches-ends-by-itself)) |
 | `--dry-run` | Report what would be done and write nothing |
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
 | `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
