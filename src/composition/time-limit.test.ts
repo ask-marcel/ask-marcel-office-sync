@@ -31,8 +31,8 @@ const refusalOf = (...argv: ReadonlyArray<string>): string => {
 };
 
 describe('the option of the time', () => {
-  it('is 24 minutes for an update that nobody watches, and none for one at a terminal', () => {
-    expect([timeLimitOf(optionsOf('update'), false), timeLimitOf(optionsOf('update'), true)]).toStrictEqual([24, undefined]);
+  it('is 29 minutes for an update that nobody watches, and none for one at a terminal', () => {
+    expect([timeLimitOf(optionsOf('update'), false), timeLimitOf(optionsOf('update'), true)]).toStrictEqual([29, undefined]);
     expect([timeLimitOf(optionsOf('update', '--time-limit', '7'), false), timeLimitOf(optionsOf('update', '--time-limit', '7'), true)]).toStrictEqual([7, 7]);
     expect(timeLimitOf(optionsOf('update', '--time-limit', '0'), false)).toBeUndefined();
     expect([timeLimitOf(optionsOf(), false), timeLimitOf(optionsOf('--mailbox', '--yes'), false)]).toStrictEqual([undefined, undefined]);
@@ -175,11 +175,39 @@ describe('a source that is still at work when its time is over', () => {
       err({
         step: 'time',
         cause: 'throttled',
-        message: 'its time in this run was over, at 3/40, so this source stopped here. What is saved stays, and the next run goes on from there',
+        message:
+          'its time in this run was over, at 3/40, so this source stopped here. What is saved stays, and the next run goes on from there. If it stops here again, run the update in a terminal or give it a longer --time-limit (0 is no limit)',
       })
     );
     expect(await sync(1)).toStrictEqual(err({ step: 'time', cause: 'throttled', message: 'the time of this run was over before this source began. The next run goes on' }));
     expect(started).toStrictEqual(['mailbox', 'left 5', 'stopped']);
+  });
+});
+
+describe('a source that was still at its list when its time was over', () => {
+  const stoppedAt = async (kind: 'site' | 'mailbox'): Promise<unknown> => {
+    let left = 5;
+    const watch = createWatchSources({
+      waits: {
+        source: async () => {
+          left = 0;
+          return undefined;
+        },
+      },
+      states: { during: async (work) => ({ done: await work(), saved: ok(undefined) }) },
+      started: () => undefined,
+      stopped: () => undefined,
+      time: { leftFor: () => left },
+    });
+    const ran = await watch(kind, async () => ok('read'))(1);
+    return ran.ok || ran.error.message;
+  };
+
+  it('says that the list starts again, and what a person can do', async () => {
+    expect(await stoppedAt('site')).toBe(
+      'its time in this run was over, so this source stopped here. What is saved stays. A list that was not read to its end starts again in the next run. If it stops here again, run the update in a terminal or give it a longer --time-limit (0 is no limit)'
+    );
+    expect(await stoppedAt('mailbox')).toContain('the next run goes on from there');
   });
 });
 

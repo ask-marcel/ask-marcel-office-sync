@@ -50,8 +50,14 @@ export type WatchSourcesDeps = {
 
 const NOT_BEGUN = 'the time of this run was over before this source began. The next run goes on';
 
-const stoppedAt = (why: string, place: string): string =>
-  [why, ...(place === '' ? [] : [`at ${place}`]), 'so this source stopped here. What is saved stays, and the next run goes on from there'].join(', ');
+const GOES_ON = 'so this source stopped here. What is saved stays, and the next run goes on from there';
+// Only mail keeps its place in the list of what it holds, and a source that still reads its list has no place on the counter.
+const STARTS_AGAIN = 'so this source stopped here. What is saved stays. A list that was not read to its end starts again in the next run';
+const MORE_TIME = 'If it stops here again, run the update in a terminal or give it a longer --time-limit (0 is no limit)';
+
+const stoppedAt = (why: string, place: string, next = GOES_ON): string => [why, ...(place === '' ? [] : [`at ${place}`]), next].join(', ');
+
+const outOfTimeAt = (place: string, isListing: boolean): string => `${stoppedAt('its time in this run was over', place, isListing ? STARTS_AGAIN : GOES_ON)}. ${MORE_TIME}`;
 
 const isOver = (leftMs: number | undefined): boolean => leftMs !== undefined && leftMs <= 0;
 
@@ -62,7 +68,7 @@ const stoppedFor = ({ time = NO_TIME_LIMIT, place = () => '', stopped }: WatchSo
   const at = place();
   stopped();
   return isOver(time.leftFor(kind))
-    ? tooLate(stoppedAt('its time in this run was over', at))
+    ? tooLate(outOfTimeAt(at, at === '' && kind !== 'mailbox'))
     : err({ step: 'waits', cause: 'throttled', message: stoppedAt('Microsoft was busy or did not answer for too long', at) });
 };
 
