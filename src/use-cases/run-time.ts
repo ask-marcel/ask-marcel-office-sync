@@ -21,12 +21,18 @@ const MAIL = { endsAt: 0.5, stopsAt: 0.6 } as const;
 const OTHERS = { endsAt: 0.9, stopsAt: 1 } as const;
 const ONE_THREAD = 0.3;
 
+export type RunLimit = {
+  readonly limitMs: number | undefined;
+  // The run asks for the mailbox and nothing else, so there is no source to leave time for.
+  readonly isMailAlone?: boolean;
+};
+
 export const NO_TIME_LIMIT: RunTime = { of: () => undefined, leftFor: () => undefined };
 
 // `now` counts from the start of the program, so what ran before the first source is in the limit too.
-export const createRunTime = (now: () => number, limitMs: number | undefined): RunTime => {
+export const createRunTime = (now: () => number, { limitMs, isMailAlone = false }: RunLimit): RunTime => {
   if (limitMs === undefined) return NO_TIME_LIMIT;
-  const partOf = (kind: SourceKind): typeof MAIL | typeof OTHERS => (kind === 'mailbox' ? MAIL : OTHERS);
+  const partOf = (kind: SourceKind): typeof MAIL | typeof OTHERS => (kind === 'mailbox' && !isMailAlone ? MAIL : OTHERS);
   return {
     of: (kind) => {
       const isOver = (): boolean => now() >= limitMs * partOf(kind).endsAt;
@@ -45,5 +51,5 @@ export const createRunTime = (now: () => number, limitMs: number | undefined): R
 export const TIME_OVER = 'not read yet, because the time of its source in this run was over: the next run goes on';
 
 // What the end of the time left without a look at it, as one entry.
-export const waitingNotes = (count: number, what: 'conversations' | 'threads'): ReadonlyArray<ReportEntry> =>
+export const waitingNotes = (count: number, what: 'conversations' | 'threads' | 'folders'): ReadonlyArray<ReportEntry> =>
   count === 0 ? [] : [{ path: count === 1 ? `1 ${what.slice(0, -1)}` : `${count} ${what}`, reason: TIME_OVER }];

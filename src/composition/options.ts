@@ -428,6 +428,9 @@ export const timeLimitOf = ({ command, timeLimitMinutes }: Options, isTerminal: 
   return minutes === 0 ? undefined : minutes;
 };
 
+// Whether this update asks for the mailbox and nothing else, so that it has no source to leave time for.
+export const asksMailAlone = ({ scope }: Options): boolean => scope?.only !== undefined && scope.only.every((kind) => kind === 'mailbox');
+
 // The command a run that writes holds the knowledge base under. A dry run writes nothing, so it
 // takes no lock and can run beside another ask-marcel-office-sync.
 export const lockCommand = (options: Options): Command | undefined => (options.dryRun ? undefined : options.command);
