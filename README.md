@@ -105,7 +105,7 @@ folder that other people can open.
 
 It reads Microsoft 365 through the libraries of
 [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli) 3.3, both the build of
-2026-12-27, which are in `vendor/`.
+2026-12-30, which are in `vendor/`.
 
 ## Verify
 

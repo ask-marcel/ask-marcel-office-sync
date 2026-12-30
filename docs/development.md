@@ -5,11 +5,11 @@ The front page is the [README](../README.md), and all pages are in [this list](R
 ## Development
 
 Graph access goes through [`@ask-marcel/office-read`](https://github.com/ask-marcel/ask-marcel-office-cli/tree/main/read)
-1.2.1 (the library of `ask-marcel-office-cli` 3.3), used as a library, which owns paging and
+1.2.2 (the library of `ask-marcel-office-cli` 3.3.1), used as a library, which owns paging and
 document conversion. The PDF of a deck attached to a mail or a group post comes from
-`@ask-marcel/office-write` 1.3.0. This project has not published these packages on npm, so the repo
-holds their tarballs in `vendor/`, both the build of 2026-12-27 from
-the commit `599ff6d2` of that repo, the tag `v3.3.0`. The sign-in is the program `ask-marcel-office-auth` of `ask-marcel-office-cli`. See
+`@ask-marcel/office-write` 1.3.1. This project has not published these packages on npm, so the repo
+holds their tarballs in `vendor/`, both the build of 2026-12-30 from
+the commit `bb87756a` of that repo, which prepares version 3.3.1. The sign-in is the program `ask-marcel-office-auth` of `ask-marcel-office-cli`. See
 [docs/marcel-library-map.md](marcel-library-map.md).
 
 [CHANGELOG.md](../CHANGELOG.md) says what a caller has to change for each version. A change that a caller
