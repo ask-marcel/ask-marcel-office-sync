@@ -8,7 +8,8 @@ import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { conversationOf, createKeptDisk, createRunClock } from '../test-helpers/slow-conversation.ts';
 import type { KeptDisk, RunClock } from '../test-helpers/slow-conversation.ts';
 import type { MessageText } from './ports/mail-reader.ts';
-import { isDueAgain, readMessages, unfinishedReason } from './read-messages.ts';
+import { unfinishedReason } from '../domain/waiting-reason.ts';
+import { isDueAgain, readMessages } from './read-messages.ts';
 import type { ReadMessages } from './read-messages.ts';
 
 const MAILS = conversationOf(4);

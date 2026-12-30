@@ -1,3 +1,4 @@
+import { FILE_WAITS } from './waiting-reason.ts';
 import { safeSegment } from './kb-path.ts';
 import type { MailFolder } from './mail-folder.ts';
 import type { MessageMarks, MessageRecord } from './message-record.ts';
@@ -279,10 +280,6 @@ export const failedThread = (known: RetryRecord | undefined, reason: string, tod
   const earlier = outOfTries(known) && known?.asked === undefined;
   return { attempts, reason, ...askedOn(attempts, earlier ? undefined : today) };
 };
-
-// Why a file of a conversation is not there: the conversation had its time in this run. It starts with the kind of an error that passes.
-export const FILE_WAITS_MESSAGE = 'the time of its conversation in this run was over, and the next run goes on with its files';
-const FILE_WAITS = `throttled: ${FILE_WAITS_MESSAGE}`;
 
 // This conversation was written without all of its files, and goes on with them now.
 export const filesWait = (record: RetryRecord | undefined): boolean => record?.reason.endsWith(FILE_WAITS) === true;

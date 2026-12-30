@@ -37,10 +37,6 @@ export type ReadMessages =
   | { readonly kind: 'read'; readonly parts: ReadonlyArray<ThreadPart>; readonly simple: ReadonlyArray<SimpleMessage>; readonly reader: ThreadReader }
   | { readonly kind: 'unfinished'; readonly read: number; readonly total: number };
 
-// How a run names a conversation that it did not read to its end.
-export const unfinishedReason = (read: number, total: number): string =>
-  `${read} of ${total} messages are read, and its note is not written yet, because its time in this run was over: the next run goes on from there`;
-
 // A message of which the note has only the plain text.
 export type SimpleMessage = { readonly message: MailMessage; readonly why: string };
 
