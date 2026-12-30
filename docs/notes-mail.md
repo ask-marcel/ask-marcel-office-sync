@@ -409,7 +409,7 @@ hold the rest of the mailbox. A group inbox does the same with its posts.
 - **It is tried again** after one week, and at once with a new version of the library that converts.
 
 The files in `.unfinished/` stay for a conversation that was slow one time. Without them, each new mail in it would have all the others read
-again. They go when the conversation leaves the copy. You can delete the folder at any time.
+again. They go when the conversation leaves the copy, and `prune` takes them together with the note. You can delete the folder at any time.
 
 A first mailbox run is slow: Outlook hands back a folder a hundred messages at a time, and only
 because every page asks for it again, since the size is honoured only on the request that carries
