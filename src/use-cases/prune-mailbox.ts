@@ -12,7 +12,8 @@ import type { FiledKind } from '../domain/folder-owner.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import { heldFolder } from './folder-owner.ts';
 import type { OwnerOf } from './folder-owner.ts';
-import type { Files } from './ports/files.ts';
+import { unfinishedFolder } from './kept-messages.ts';
+import type { Files, RemoveFolder } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { SourcePrune } from './prune-steps.ts';
@@ -26,6 +27,8 @@ export type SourcePruneDeps = {
   // The first day that is kept now, noted in each state that the prune marks. Absent when none is kept.
   readonly reach?: KeptReach;
   readonly ownerOf?: OwnerOf;
+  // Lets go of what a run kept of a slow conversation: its text is there also when the note is gone.
+  readonly forget?: RemoveFolder;
 };
 
 // The folder of a source of the list: by its name, or its second one when another source has the name.
@@ -54,6 +57,18 @@ export const saveState = async (files: Files, path: string, text: string): Promi
   return written.ok ? ok(undefined) : err({ step: 'savePruneState', cause: written.error.kind, message: written.error.message });
 };
 
+// After the state is saved: a prune that is stopped here leaves only a folder that the next update lets go of.
+export const savePruned = async (
+  deps: SourcePruneDeps,
+  save: Promise<Result<void, StepError>>,
+  root: string,
+  threadIds: ReadonlyArray<string>
+): Promise<Result<void, StepError>> => {
+  const saved = await save;
+  if (saved.ok) for (const threadId of threadIds) await deps.forget?.(unfinishedFolder(root, threadId));
+  return saved;
+};
+
 const heldBy = (state: MailboxState, root: string): ReadonlySet<string> =>
   new Set(Object.values(state.threads).flatMap((record) => [`${root}/${record.file}`, ...filesOf(record), ...record.inlineImages]));
 
@@ -80,7 +95,7 @@ export const mailboxPrunes = async (deps: SourcePruneDeps, keepFolders: Readonly
       },
       commit: async (pruned, owed) => {
         current = withPruneMark(withReachNoted(withoutThreads(current, threadIdsOf(pruned)), { [current.source.id]: current.since }, deps.reach), limit, owed);
-        return saveState(deps.files, path, serializeMailboxState(current));
+        return savePruned(deps, saveState(deps.files, path, serializeMailboxState(current)), root, threadIdsOf(pruned));
       },
       indexes: async () => writeMailIndexes(deps, current),
     },
