@@ -6,7 +6,8 @@ export type SourceTime = {
   // Starts the time of one thread: no conversation takes the time of all the others. The first of a run has a little time also when
   // that of its source is over.
   readonly ofThread: (isFirst?: boolean) => () => boolean;
-  // Starts a part of the time of the source, for work that comes before the threads are written.
+  // Starts a part of the time that the source has left, for work that comes before the threads are written. What came before it can be
+  // slow too, and something is always left for what comes after it.
   readonly partOf: (share: number) => () => boolean;
 };
 
@@ -15,7 +16,7 @@ export const SEARCH_PART = 0.2;
 export const LISTING_PART = 0.4;
 // With nothing in the queue, the folders can have more: else a long list is never read whole in one run.
 export const LISTING_ALONE_PART = 0.8;
-export const HEADERS_PART = 0.2;
+export const HEADERS_PART = 0.4;
 // The Inbox, and then Sent Items, may each take this much of what the folders have. The others always have the other half.
 export const MAIN_FOLDER_SHARE = 0.25;
 
@@ -57,7 +58,7 @@ export const createRunTime = (now: () => number, { limitMs, isMailAlone = false 
           return () => now() >= least && (isOver() || now() >= until);
         },
         partOf: (share) => {
-          const until = now() + limitMs * partOf(kind).endsAt * share;
+          const until = now() + (limitMs * partOf(kind).endsAt - now()) * share;
           return () => isOver() || now() >= until;
         },
       };
