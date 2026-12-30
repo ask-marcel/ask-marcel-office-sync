@@ -684,7 +684,19 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // reader, somewhere to write, and a clock, and none of the conversion machinery.
   const team = given(overrides.team, () => createTeamReaderFromCall(createMarcelCall(api)));
   const syncTeam = lastTries.fromZero(
-    createSyncTeam({ saveState, lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
+    createSyncTeam({
+      saveState,
+      lastTries,
+      reader: team,
+      files,
+      clock,
+      logger,
+      progress,
+      kbRoot: config.kbRoot,
+      pathBudget,
+      timezone: config.timezone,
+      writeDown,
+    })
   );
   // The directory is enumerated through the Teams, so it borrows the team reader's listing.
   const people = given(overrides.people, () => createPeopleReaderFromCall(createMarcelCall(api)));
@@ -796,7 +808,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const wait = given<Wait>(overrides.wait, () => async (ms) => Bun.sleep(ms));
   const looking = { files, clock, logger, wait, chosen, kbRoot: config.kbRoot, listSyncedSources, savedDrives, savedChannels };
   const newSources = createNewNow(looking);
-  const tellNew = tellNewFor(openSources, { ...looking, newSources, show: (count) => prompt.show(pickerView.newSources(count)) });
+  const tellNew = tellNewFor(openSources, { ...looking, newSources, isSpent: time.isSpent, show: (count) => prompt.show(pickerView.newSources(count)) });
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.

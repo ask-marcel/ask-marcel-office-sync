@@ -417,9 +417,9 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
 // with `--yes` can run with no person, so a lapsed sign-in must stop it, not wait for a browser.
 export const asksAPerson = (options: Options): boolean => options.command === 'sync' && !options.assumeYes;
 
-// What starts an update again and again stops it after half an hour, as a rule. One that nobody watches ends before that, with
-// the time for the look for new sources after it.
-const UNWATCHED_MINUTES = 24;
+// Ask Marcel stops a full update after 34 minutes. One that nobody watches ends well before that, with its report. A shorter time
+// would keep a source out whose list takes that long: a list has no place where the next run goes on.
+const UNWATCHED_MINUTES = 29;
 
 // After how many minutes this run ends by itself. A person at a terminal sees that it works, and stops it when they want.
 export const timeLimitOf = ({ command, timeLimitMinutes }: Options, isTerminal: boolean): number | undefined => {

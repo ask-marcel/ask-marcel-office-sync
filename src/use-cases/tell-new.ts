@@ -14,6 +14,8 @@ export type TellNewDeps = {
   readonly show: (count: number) => void;
   readonly wait: Wait;
   readonly logger: Logger;
+  // The sources used up the time of the run. The look then waits for a later update. Absent, there is always time.
+  readonly isSpent?: () => boolean;
 };
 
 export type FinishedRun = { readonly input: UpdateInput; readonly ran: Awaited<ReturnType<UpdateWhenStale>>; readonly hold: HoldStore };
@@ -43,7 +45,7 @@ export const createTellNew =
   (deps: TellNewDeps): TellNew =>
   async (run) => {
     if (!isFullUpdate(run)) return;
-    const seen = await deps.look.ask({ concurrency: run.input.concurrency });
+    const seen = deps.isSpent?.() === true ? undefined : await deps.look.ask({ concurrency: run.input.concurrency });
     if (seen !== undefined) await kept(deps, run.hold, seen);
     const count = (await deps.newSources())?.new.length ?? 0;
     if (count > 0) deps.show(count);
