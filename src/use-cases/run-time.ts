@@ -1,5 +1,3 @@
-import type { ReportEntry } from '../domain/report.ts';
-import { TIME_OVER } from '../domain/waiting-reason.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 
 // The time that a source has in a run which must end by itself. What is not done then stays queued, and the next run goes on.
@@ -85,7 +83,3 @@ export const oneAtLeast = (time: SourceTime): SourceTime => {
     },
   };
 };
-
-// What the end of the time left without a look at it, as one entry.
-export const waitingNotes = (count: number, what: 'conversations' | 'threads' | 'folders'): ReadonlyArray<ReportEntry> =>
-  count === 0 ? [] : [{ path: count === 1 ? `1 ${what.slice(0, -1)}` : `${count} ${what}`, reason: TIME_OVER }];

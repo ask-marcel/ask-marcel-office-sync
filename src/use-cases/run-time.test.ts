@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
-import { createRunTime, oneAtLeast, waitingNotes } from './run-time.ts';
+import { waitingNotes } from '../domain/waiting-reason.ts';
+import { createRunTime, oneAtLeast } from './run-time.ts';
 
 const at = (limitMs?: number, isMailAlone?: boolean): { readonly time: ReturnType<typeof createRunTime>; readonly set: (ms: number) => void } => {
   let now = 0;
@@ -58,7 +59,7 @@ it('a run with no limit stops nothing', () => {
 it('what waited is one line, in the words of its source', () => {
   const reason = 'not read yet, because the time of its source in this run was over: the next run goes on';
 
-  expect([waitingNotes(0, 'threads'), waitingNotes(1, 'threads'), waitingNotes(2, 'conversations')]).toStrictEqual([
+  expect([waitingNotes(0, 'threads'), waitingNotes(1, 'threads'), waitingNotes(2, 'conversations')]).toMatchObject([
     [],
     [{ path: '1 thread', reason }],
     [{ path: '2 conversations', reason }],

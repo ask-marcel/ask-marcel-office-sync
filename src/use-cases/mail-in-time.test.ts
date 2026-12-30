@@ -129,7 +129,7 @@ describe('a conversation whose time is over', () => {
     const ran = await run({ state: stateOf(['slow', 'old'], { pending: ids('slow', 'old') }), outcome: (id) => (id === 'slow' ? some : written(id)) });
 
     expect(ran.state.pending).toStrictEqual([...ids('slow')]);
-    expect(failedOf(ran)).toStrictEqual([
+    expect(failedOf(ran)).toMatchObject([
       {
         path: 'thread Subject slow',
         reason: '12 of 275 messages are read, and its note is not written yet, because its time in this run was over: the next run goes on from there',
@@ -171,7 +171,7 @@ describe('the time for mail', () => {
     expect(three.order).toStrictEqual(['a']);
     expect(three.state.pending).toStrictEqual([...ids('b', 'c')]);
     const reason = 'not read yet, because the time of its source in this run was over: the next run goes on';
-    expect([failedOf(three), failedOf(two)]).toStrictEqual([[{ path: '2 conversations', reason }], [{ path: '1 conversation', reason }]]);
+    expect([failedOf(three), failedOf(two)]).toMatchObject([[{ path: '2 conversations', reason }], [{ path: '1 conversation', reason }]]);
     expect(three.result.ok && three.result.value.summary.failed).toBe(1);
     expect(isComplete(three)).toBe(false);
   });

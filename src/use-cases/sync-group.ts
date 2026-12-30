@@ -56,9 +56,9 @@ import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import type { Files, RemoveFolder } from './ports/files.ts';
 import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
-import { TIME_OVER, unfinishedReason } from '../domain/waiting-reason.ts';
+import { TIME_OVER, unfinishedNote, waitingNotes } from '../domain/waiting-reason.ts';
 import { isDueAgain } from './read-messages.ts';
-import { oneAtLeast, waitingNotes } from './run-time.ts';
+import { oneAtLeast } from './run-time.ts';
 import type { SourceTime } from './run-time.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -238,8 +238,8 @@ const outOfTime = (state: GroupState, thread: GroupThread): Rendered => ({ ...NO
 
 const unfinished = (deps: SyncGroupDeps, state: GroupState, thread: GroupThread, { read, total }: { readonly read: number; readonly total: number }): Rendered => {
   deps.logger.warn('thread.unfinished', { read, total });
-  const reason = unfinishedReason(read, total);
-  return { apply: owedStill(state, thread.id, reason), counted: { failed: 1 }, notes: { failed: [{ path: `thread ${thread.topic}`, reason }] } };
+  const note = unfinishedNote(`thread ${thread.topic}`, thread.topic, { read, total });
+  return { apply: owedStill(state, thread.id, note.reason), counted: { failed: 1 }, notes: { failed: [note] } };
 };
 
 // Where the group's own folder is, the thread folders already on disk under it, and the renderer that
