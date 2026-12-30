@@ -58,6 +58,10 @@ shows the day of that activity, the title as a link, and the author.
 `post_id` and `reply_ids` are the ids that the rows of the change file name. `reply_ids` lists the
 replies that a reader sees, oldest first, and leaves out a deleted reply.
 
+A post that takes longer than one minute to convert, in tables in tables for example, gets its plain text with its replies, and a line at its
+top that says so. The report names it under what was left out. It is tried again after one week, and at once with a new version of the
+library that converts. For that try the channel is read one time from its start.
+
 A post whose replies Microsoft 365 refused is not written: the report names it as failed, the next run asks for it
 again, and the note from before stays as it is. A note holds the 500 newest replies of a post at most. When there are
 more, its last line says so, the report names the post, and `reply_ids` has only the replies of the note.

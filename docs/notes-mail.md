@@ -401,9 +401,9 @@ hold the rest of the mailbox. A group inbox does the same with its posts.
   `kb/Mailbox/.unfinished/`. A run that is stopped at any moment loses less than half a minute of this reading.
 - **The files come after the messages.** When the time is over among the attachments and the linked documents, the note is written with those
   that are there. The next runs fetch only the others. `kb/_sync-report.md` names each one that waits.
-- **One message gets one minute** for its conversion to Markdown. A message that takes longer gets its plain text in the note, without tables,
-  links and pictures. This line is above it: `This message is not converted in full: ` with the reason. The other messages like it in the same
-  run get their plain text at once. `kb/_sync-report.md` names the note and how many messages have only plain text.
+- **One message gets one minute** for its conversion to Markdown. In a run with a limit of less than 10 minutes it gets a tenth of that limit:
+  48 seconds of 8 minutes. A message that takes longer gets its plain text in the note, without tables, links and pictures. This line is above
+  it: `This message is not converted in full: ` with the reason. The other messages like it in the same run get their plain text at once. `kb/_sync-report.md` names the note and how many messages have only plain text.
 - **A message is never written empty** because of a failed conversion. When the program that converts does not start, the run says so one time,
   and converts the messages by itself. A message that is then too large for that gets its plain text.
 - **It is tried again** after one week, and at once with a new version of the library that converts.
