@@ -142,7 +142,7 @@ describe('a note that a stopped run left', () => {
     }
   });
 
-  it('waits while a run of the mailbox goes on with the queue of the one before, and reads no folder', async () => {
+  it('waits while a run of the mailbox goes on with the queue of the one before', async () => {
     const disk = emptyDisk();
     await killedAt(disk, FIRST, MAIL, '/budget.md');
     const note = mailOf(disk, '/budget.md');
