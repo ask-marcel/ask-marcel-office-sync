@@ -21,9 +21,23 @@ import type { Change } from '../domain/change-row.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 import type { ThreadSource } from '../domain/mail-changes.ts';
-import { abandonedNow, failedThread, filesOf, filesOfThread, isOwed, olderForm, outOfTries, owedFile, spentFiles, storesWithout, threadsLeft } from '../domain/mail-state.ts';
+import {
+  abandonedNow,
+  failedThread,
+  filesOf,
+  filesOfThread,
+  isOwed,
+  threadsToConvertAgain,
+  olderForm,
+  outOfTries,
+  filesWait,
+  owedFile,
+  spentFiles,
+  storesWithout,
+  threadsLeft,
+} from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
-import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
+import type { AttachmentRecord, LinkedRecord, RetryRecord, SimpleMark, ThreadRecord } from '../domain/mail-state.ts';
 import { dayOfRun, lastTriesLast } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -40,7 +54,11 @@ import type { Clock } from './ports/clock.ts';
 import { inOrder, inPool } from './in-pool.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, RemoveFolder } from './ports/files.ts';
+import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
+import { isDueAgain, unfinishedReason } from './read-messages.ts';
+import { TIME_OVER, waitingNotes } from './run-time.ts';
+import type { SourceTime } from './run-time.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { recordAll, recordRows } from './record-rows.ts';
@@ -88,9 +106,14 @@ export type SyncGroupDeps = {
   readonly refusedLinks?: RefusedLinksDeps;
   // Which notes a one-time repair writes again, and which texts of them are safe. Absent, none.
   readonly repairs?: Repairs;
+  // What takes away what was kept of a slow thread (`kept-messages.ts`), and the version of the library.
+  readonly forget?: RemoveFolder;
+  readonly library?: string;
 };
 
 export type SyncGroupInput = RunFiles & {
+  // The time this source has. Absent, it goes on to its end.
+  readonly time?: SourceTime;
   readonly group: GroupSummary & Filed;
   readonly maxBytes: number;
   readonly dryRun: boolean;
@@ -136,9 +159,11 @@ const freshThreads = (
   state: GroupState,
   since: string | undefined,
   today: string,
-  opened: ReadonlyArray<string>
+  opened: ReadonlyArray<string>,
+  isDue: (mark: SimpleMark) => boolean
 ): ReadonlyArray<GroupThread> => {
   const watermark = watermarkOf(state);
+  const again = threadsToConvertAgain(state.threads, isDue);
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
   const fresh = [
@@ -147,6 +172,7 @@ const freshThreads = (
         opened.includes(thread.id) ||
         stillOwed(state.retry[thread.id], today) ||
         olderNote(state, thread.id) ||
+        again.includes(thread.id) ||
         (inReach(thread) && !prunedBefore(state, thread) && !triedAlready(state.retry[thread.id], thread, today))
     ),
   ].reverse();
@@ -192,11 +218,28 @@ type Rendered = {
   readonly changes?: ReadonlyArray<Change>;
   // Not asked for in this run: nothing changed, so nothing is saved for it.
   readonly left?: true;
+  // The time of the source was over before this thread had its turn.
+  readonly waits?: true;
   // Set when the thread was written: the linked files the source refused.
   readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
+
+// The next run asks for this thread again by its record, whatever its date: a newer thread that lands moves the watermark past
+// it. No try is counted, since nothing failed.
+const owedStill = (state: GroupState, threadId: string, reason: string): Rendered['apply'] => {
+  const record = state.retry[threadId] ?? { attempts: 0, reason };
+  return (carried) => withGroupRetry(carried, threadId, record);
+};
+
+const outOfTime = (state: GroupState, thread: GroupThread): Rendered => ({ ...NOT_ASKED, apply: owedStill(state, thread.id, TIME_OVER), waits: true });
+
+const unfinished = (deps: SyncGroupDeps, state: GroupState, thread: GroupThread, { read, total }: { readonly read: number; readonly total: number }): Rendered => {
+  deps.logger.warn('thread.unfinished', { read, total });
+  const reason = unfinishedReason(read, total);
+  return { apply: owedStill(state, thread.id, reason), counted: { failed: 1 }, notes: { failed: [{ path: `thread ${thread.topic}`, reason }] } };
+};
 
 // Where the group's own folder is, the thread folders already on disk under it, and the renderer that
 // writes into it: one for the run, since it holds the pictures the run converts, so threads written
@@ -211,6 +254,7 @@ type GroupPlace = {
 };
 
 const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: GroupState, place: GroupPlace, thread: GroupThread): Promise<Rendered> => {
+  if (input.time?.isOver() === true) return outOfTime(state, thread);
   const threadId = threadIdOf(thread.id);
   const render = async (): ReturnType<RenderThread> =>
     place.render({
@@ -223,6 +267,8 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
       maxBytes: input.maxBytes,
       linked: state.linked,
       attachments: state.attachments,
+      isOver: input.time?.ofThread(),
+      goesOn: filesWait(state.retry[thread.id]),
     });
   const rendered = await tried(deps.lastTries, outOfTries(state.retry[thread.id]), render, busyThread);
   if (rendered === undefined) return NOT_ASKED;
@@ -236,6 +282,7 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
     return { apply: (carried) => withGroupRetry(carried, thread.id, record), counted: { failed: 1 }, notes };
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, place, thread.id, NO_MESSAGE_LEFT);
+  if (rendered.value.kind === 'unfinished') return unfinished(deps, state, thread, rendered.value);
   // What the write before held and this one did not write again, put aside as the mailbox does.
   const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) =>
     owing(deps, state, place.root, thread.id, written)
@@ -410,6 +457,7 @@ const render = async (
   summary = counted(summary, gone);
   notes = noted(notes, gone);
   let unsaved: Result<never, StepError> | undefined;
+  let waiting = 0;
   deps.progress.start(threads.length, `${input.group.name} (group inbox)`);
   // Every place of the limit stays busy, and the threads are recorded oldest first all the same: the
   // next run starts from the newest thread recorded, so one recorded while an older thread was still
@@ -439,6 +487,7 @@ const render = async (
         return false;
       }
       current = advanced;
+      if (done.waits === true) waiting += 1;
       if (done.refusedLinks !== undefined) await refusedLinks.note(thread.id, done.refusedLinks);
       summary = counted(summary, [done]);
       notes = noted(notes, [done]);
@@ -453,11 +502,15 @@ const render = async (
   // stale on the strength of that.
   // The day is kept only here, once every thread in reach has been tried: kept any earlier, a run
   // stopped halfway would leave the rest of a widened reach below the watermark for good.
-  const reported = abandonedNotes(notes, state, current, listing);
+  const left = waitingNotes(waiting, 'threads');
+  summary = { ...summary, failed: summary.failed + left.length };
+  const reported = abandonedNotes(noted(notes, [{ ...NOT_ASKED, notes: { failed: left } }]), state, current, listing);
   const recorded = await recordAll(input, [], { kind: KIND, source: labelOf(input), notes: reported });
   if (!recorded.ok) return err(recorded.error);
   const finished = await save(deps, `${root}/${GROUP_STATE_FILE}`, { ...current, since: input.since });
   if (!finished.ok) return finished;
+  const held = new Set<string>([...Object.keys(current.threads), ...Object.keys(current.retry)].map(threadIdOf));
+  await forgetSlowThreads(deps, root, (threadId) => held.has(threadId));
   await writeReport(deps, input, root, labelOf(input), summary, reported);
   return ok(withComplete({ id: input.group.id, kind: KIND, source: labelOf(input), summary, notes: reported }, listing.length > 0, current.retry));
 };
@@ -476,7 +529,13 @@ export const createSyncGroup =
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return refusedStep('listThreads', listed.error);
     const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, root, linkingThreads(state.threads));
-    const fresh = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()), refusedLinks.opened);
+    const isDue = (mark: SimpleMark): boolean => isDueAgain(mark, deps.clock.nowIso(), deps.library ?? '');
+    const due = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()), refusedLinks.opened, isDue);
+    const slow = await slowThreads(deps.files, root);
+    // One that was slow before comes after all the others. Only one with a record of its own can: it is asked for again whatever
+    // the watermark says.
+    const isLast = (thread: GroupThread): boolean => state.retry[thread.id] !== undefined && slow.has(threadIdOf(thread.id));
+    const fresh = [...due.filter((thread) => !isLast(thread)), ...due.filter(isLast)];
     if (input.dryRun) return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
     return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value, refusedLinks);
   };

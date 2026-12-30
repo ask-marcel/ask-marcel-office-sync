@@ -9,6 +9,8 @@ import { threadIdOf } from '../domain/thread-id.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
 import type { Got } from './get-file.ts';
 import { badRequest, notFound } from './graph-status.ts';
+import { unfinishedFolder } from './kept-messages.ts';
+import type { RemoveFolder } from './ports/files.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RenderThread } from './render-thread.ts';
@@ -24,6 +26,8 @@ export type GetMailDeps = {
   readonly renderThread: RenderThread;
   // Where the picked threads are written, which is where `renderThread` was built to write.
   readonly mailboxRoot: string;
+  // Lets go of what a slow conversation kept, once its note is written.
+  readonly forget?: RemoveFolder;
 };
 
 export type GetMailInput = { readonly target: MailTarget; readonly maxBytes: number };
@@ -108,7 +112,9 @@ const write = async (deps: GetMailDeps, input: GetMailInput, conversationId: str
     attachments: {},
   });
   if (!written.ok) return failed('writeThread', written.error.kind, written.error.message);
-  if (written.value.kind === 'empty') return failed('writeThread', 'empty', 'the conversation holds no message to write');
+  if (written.value.kind !== 'rendered') return failed('writeThread', 'empty', 'the conversation holds no message to write');
+  // The note is there, and no later run needs what was kept to come to it.
+  await deps.forget?.(unfinishedFolder(deps.mailboxRoot, threadIdOf(root)));
   return unwritten(`${deps.mailboxRoot}/${written.value.thread.record.file}`, written.value.thread.filesFailed);
 };
 
