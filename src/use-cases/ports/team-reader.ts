@@ -14,8 +14,9 @@ export type ChannelSummary = { readonly id: string; readonly name: string };
 // `cutShort` says that a page came twice: this is a part of it, and no cursor comes with it.
 export type PostsDelta = { readonly posts: ReadonlyArray<ChannelPost>; readonly deltaLink?: string; readonly cutShort?: boolean };
 
-// A post with more replies than the library reads: its text holds the newest ones only.
-export type CutPost = { readonly text: string; readonly newestReplies: number };
+// A post that is not there as it is in Teams. `newestReplies`: it has more replies than the library reads, and its text holds only the
+// newest ones. `simple`: its conversion took too long, for this reason, and its text is only the plain text.
+export type PartOfPost = { readonly text: string; readonly newestReplies?: number; readonly simple?: string };
 
 // Finding the teams and their channels, reading what changed in one, and rendering one post with
 // its replies. The rendering is the library's, the way a mail message's is: it converts the Teams
@@ -30,5 +31,5 @@ export type TeamReader = {
   // The moment a post was deleted, or nothing for one that is there. Teams keeps a deleted post and says so.
   readonly postDeleted: (teamId: string, channelId: string, postId: string) => Promise<Result<string | undefined, TeamReaderError>>;
   // A post whose replies were refused is a refused post: it is never handed back without them.
-  readonly postMarkdown: (teamId: string, channelId: string, postId: string) => Promise<Result<string | CutPost, TeamReaderError>>;
+  readonly postMarkdown: (teamId: string, channelId: string, postId: string) => Promise<Result<string | PartOfPost, TeamReaderError>>;
 };

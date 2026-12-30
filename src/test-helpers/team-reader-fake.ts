@@ -23,6 +23,8 @@ export type TeamReaderSeed = {
   readonly failPosts?: ReadonlyArray<string>;
   // The newest replies that the text of a post holds, by post id: the library read no older one.
   readonly newestReplies?: Readonly<Record<string, number>>;
+  // The posts that keep only their plain text, and why.
+  readonly simple?: Readonly<Record<string, string>>;
   // The moment each deleted post was deleted, and the posts that this question is refused for.
   readonly deleted?: Readonly<Record<string, string>>;
   readonly failDeleted?: Readonly<Record<string, TeamReaderError>>;
@@ -72,6 +74,8 @@ export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake 
     postMarkdown: async (teamId, channelId, postId) => {
       calls.push(`postMarkdown:${postId}`);
       if ((seed.failPosts ?? []).includes(postId)) return err({ kind: 'permanent', message: `cannot render ${postId}` });
+      const why = seed.simple?.[postId];
+      if (why !== undefined) return ok({ text: `words of ${postId}`, simple: why });
       const held = seed.newestReplies?.[postId];
       if (held !== undefined) return ok({ text: `### rendered ${postId}`, newestReplies: held });
       return ok(seed.markdown?.[postId] ?? `### rendered ${postId}`);

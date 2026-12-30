@@ -84,7 +84,7 @@ export type ThreadRecord = {
 
 export type SimpleMark = { readonly count: number; readonly day: string; readonly library: string };
 
-const simpleOf = (raw: unknown): { readonly simple?: SimpleMark } =>
+export const simpleOf = (raw: unknown): { readonly simple?: SimpleMark } =>
   isRecord(raw) && typeof raw['count'] === 'number' ? { simple: { count: raw['count'], day: readString(raw, 'day') ?? '', library: readString(raw, 'library') ?? '' } } : {};
 
 // The form of the notes this ask-marcel-office-sync writes. A step up writes each thread again one time, whatever its

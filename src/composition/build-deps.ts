@@ -696,6 +696,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       pathBudget,
       timezone: config.timezone,
       writeDown,
+      library: LIBRARY_VERSION,
     })
   );
   // The directory is enumerated through the Teams, so it borrows the team reader's listing.
