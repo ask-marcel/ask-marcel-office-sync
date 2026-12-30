@@ -48,6 +48,8 @@ export type FilePlace = {
   readonly held?: ReadonlyArray<string>;
   // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
+  // The write before had no time for all the files of the thread.
+  readonly goesOn?: boolean;
 };
 
 // What one message carried, kept per message rather than per thread: the body that message rendered
@@ -173,7 +175,14 @@ type Placing = {
 const UNREAD = 'unread';
 
 // One file as a message carried it, and the name it was written under before, when it was.
-type Arrival = { readonly messageId: string; readonly attachment: MailAttachment; readonly recorded?: string; readonly address?: ReadAddress; readonly mail: string };
+type Arrival = {
+  readonly isSent: boolean;
+  readonly messageId: string;
+  readonly attachment: MailAttachment;
+  readonly recorded?: string;
+  readonly address?: ReadAddress;
+  readonly mail: string;
+};
 
 // A name is held once for the thread, however many files ask for it.
 const reserve = (placing: Placing, name: string): string => {
@@ -192,6 +201,16 @@ const keptAs = (placing: Placing, name: string, failed: ReportEntry): Placed => 
   return { asName: name, paths: stored?.paths ?? [], primary: stored?.primary, media: stored?.media, failed, kept: true };
 };
 
+// A file that the write before stored whole, for a conversation that goes on with its files: not fetched a second time, so each run
+// gets further. Only of a message that was sent: the file of a draft can be another one under the same name.
+const storedBefore = (placing: Placing, { attachment, recorded, isSent }: Arrival): Placed | undefined => {
+  if (attachment.kind !== 'file' || !isSent) return undefined;
+  const found = Object.entries(placing.store).find(([, record]) => record.name === recorded && record.lost === undefined);
+  if (found === undefined) return undefined;
+  const [hash, { name, paths, primary, media }] = found;
+  return { asName: name, paths, primary, media, hash };
+};
+
 const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placing, arrival: Arrival, stamp: DocumentStamp): Promise<Placed> => {
   // The size cap is checked before the bytes are pulled, so a file past it is reported without ever
   // being downloaded. A kind we do not read is caught by the converter, which is the one authority
@@ -207,6 +226,8 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
     const asName = reserve(placing, nameOf(place, placing, typed));
     return { asName, paths: [], skipped: { path: attachment.name, reason: tooLargeReason(place.maxBytes) } };
   }
+  const before = place.goesOn === true ? storedBefore(placing, arrival) : undefined;
+  if (before !== undefined) return before;
   const address = arrival.address ?? (await addressOf(deps, messageId, typed.attachment));
   if (!address.ok) {
     const failed = { path: attachment.name, reason: `${address.error.kind}: ${address.error.message}` };
@@ -432,7 +453,13 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   const { attachment, arrival } = carrying;
   // Named as this write named it already, for a message held twice, as a mail copied to two folders.
   const recorded = tally.names[arrival] ?? place.names?.[arrival];
-  const placed = await placeAttachment(deps, place, placing, { messageId: carrying.messageId, mail: carrying.mail, attachment, recorded, address: carrying.address }, stamp);
+  const placed = await placeAttachment(
+    deps,
+    place,
+    placing,
+    { isSent: carrying.isSent, messageId: carrying.messageId, mail: carrying.mail, attachment, recorded, address: carrying.address },
+    stamp
+  );
   addAll(tally.paths, placed.paths);
   // Dropped entirely, and not reported: a file nothing can read, named by a machine id, is the
   // decoration a sharing notification is built from. It gets no card and no line in the thread,
@@ -449,7 +476,14 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
 };
 
 // A file as one message carried it, and the arrival it is known by.
-type Carrying = { readonly messageId: string; readonly mail: string; readonly attachment: MailAttachment; readonly arrival: string; readonly address?: ReadAddress };
+type Carrying = {
+  readonly isSent: boolean;
+  readonly messageId: string;
+  readonly mail: string;
+  readonly attachment: MailAttachment;
+  readonly arrival: string;
+  readonly address?: ReadAddress;
+};
 
 // A message with the files it carries, or what refused their list.
 type Listed = { readonly part: ThreadPart; readonly carried: Result<ReadonlyArray<Carrying>, MailReaderError> };
@@ -466,7 +500,7 @@ const listFiles = async (deps: FileDeps, place: FilePlace, part: ThreadPart): Pr
     // An attached mail is read here, before a file is placed, and not a second time.
     const read = attachment.kind === 'item' && attachment.size <= place.maxBytes;
     const address = read ? await addressOf(deps, message.id, attachment) : undefined;
-    carried.push({ messageId: message.id, mail: part.body, attachment, arrival: arrivalOf(message, attachment.name, nth), address });
+    carried.push({ isSent: message.isDraft !== true, messageId: message.id, mail: part.body, attachment, arrival: arrivalOf(message, attachment.name, nth), address });
   }
   return { part, carried: ok(carried) };
 };

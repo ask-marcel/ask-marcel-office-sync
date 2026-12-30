@@ -70,6 +70,9 @@ export type ThreadRecord = {
   // What each message was when the thread was written, oldest first: the marks a sweep compares, and
   // what the message index lists it by. Absent from a thread written before they were kept.
   readonly messages?: ReadonlyArray<MessageRecord>;
+  // How many messages of the note have only their plain text, the day they were tried, and the version of the library then: a week
+  // later, or with another version, the thread is written again. Absent when each one is converted.
+  readonly simple?: SimpleMark;
   // The form the note was written in, `THREAD_FORM` for a note this ask-marcel-office-sync wrote. Absent from a note an
   // older ask-marcel-office-sync wrote, which a run writes again one time.
   readonly form?: number;
@@ -78,6 +81,11 @@ export type ThreadRecord = {
   // `files` says that the note is written, and that only the files of it are left.
   readonly again?: Mark;
 };
+
+export type SimpleMark = { readonly count: number; readonly day: string; readonly library: string };
+
+const simpleOf = (raw: unknown): { readonly simple?: SimpleMark } =>
+  isRecord(raw) && typeof raw['count'] === 'number' ? { simple: { count: raw['count'], day: readString(raw, 'day') ?? '', library: readString(raw, 'library') ?? '' } } : {};
 
 // The form of the notes this ask-marcel-office-sync writes. A step up writes each thread again one time, whatever its
 // messages: form 1 keeps the quoted part of each message.
@@ -236,6 +244,7 @@ export const threadOf = (raw: Record<string, unknown>): ThreadRecord => ({
   lastFrom: readString(raw, 'lastFrom'),
   messages: parseMessageRecords(raw['messages']),
   form: typeof raw['form'] === 'number' ? raw['form'] : undefined,
+  ...simpleOf(raw['simple']),
 });
 
 export const linkedOf = (entry: Record<string, unknown>): LinkedRecord => ({ paths: pathList(entry['paths']) });
@@ -271,6 +280,13 @@ export const failedThread = (known: RetryRecord | undefined, reason: string, tod
   return { attempts, reason, ...askedOn(attempts, earlier ? undefined : today) };
 };
 
+// Why a file of a conversation is not there: the conversation had its time in this run. It starts with the kind of an error that passes.
+export const FILE_WAITS_MESSAGE = 'the time of its conversation in this run was over, and the next run goes on with its files';
+const FILE_WAITS = `throttled: ${FILE_WAITS_MESSAGE}`;
+
+// This conversation was written without all of its files, and goes on with them now.
+export const filesWait = (record: RetryRecord | undefined): boolean => record?.reason.endsWith(FILE_WAITS) === true;
+
 type FailedFile = { readonly path: string; readonly reason: string };
 
 const isSpent = (spent: ReadonlyArray<string>, file: FailedFile): boolean => spent.includes(file.path) && !canPass(file.reason);
@@ -286,6 +302,9 @@ export const spentFiles = (before: ReadonlyArray<string> = [], failed: ReadonlyA
 // What a thread that landed without a file of its own still owes. When the tries are over, it owes only a
 // file that can still arrive, asked for once a day; for any other the card in its folder says why.
 export const owedFile = (known: RetryRecord | undefined, all: ReadonlyArray<FailedFile>, today: string, spent: ReadonlyArray<string> = []): RetryRecord | undefined => {
+  // The next run goes on with the files, whatever the count: nobody refused them, so it is no try.
+  const waiting = all.find((file) => file.reason === FILE_WAITS);
+  if (waiting !== undefined) return { attempts: known?.attempts ?? 0, reason: `${waiting.path}: ${FILE_WAITS}` };
   const failed = all.filter((file) => !isSpent(spent, file));
   const first = failed[0];
   if (first === undefined) return undefined;
@@ -370,11 +389,12 @@ export const withoutFolder = (state: MailboxState, folderId: string): MailboxSta
 });
 
 // The folders this sweep passed over, as the listing named them, in place of the ones before. By id,
-// so a listing that gives the same folders in another order leaves the state file as it was.
-export const withUnsweptFolders = (state: MailboxState, folders: ReadonlyArray<MailFolder>): MailboxState => ({
-  ...state,
-  unsweptFolders: Object.fromEntries(folders.map((folder) => [folder.id, folder.name] as const).toSorted(([left], [right]) => compareText(left, right))),
-});
+// so a listing that gives the same folders in another order leaves the state file as it was. `keeps`: a queue of an earlier run is
+// not done, and a message in it can lie in a folder that is not listed any more.
+export const withUnsweptFolders = (state: MailboxState, folders: ReadonlyArray<MailFolder>, keeps = false): MailboxState => {
+  const names = new Map([...(keeps ? Object.entries(state.unsweptFolders) : []), ...folders.map((folder) => [folder.id, folder.name] as const)]);
+  return { ...state, unsweptFolders: Object.fromEntries([...names].toSorted(([left], [right]) => compareText(left, right))) };
+};
 
 export const withOwnAddresses = (state: MailboxState, ownAddresses: ReadonlyArray<string>): MailboxState => ({ ...state, ownAddresses });
 
@@ -472,6 +492,13 @@ export const filesOfThread = (root: string, { file, files, attachments }: Thread
 export const threadsOfOlderForm = (state: MailboxState): ReadonlyArray<string> =>
   Object.entries(state.threads)
     .filter(([, record]) => olderForm(record))
+    .map(([threadId]) => threadId)
+    .sort(compareText);
+
+// The threads with a message to try again that has only its plain text.
+export const threadsToConvertAgain = (threads: Readonly<Record<string, ThreadRecord>>, isDue: (mark: SimpleMark) => boolean): ReadonlyArray<string> =>
+  Object.entries(threads)
+    .filter(([, { simple }]) => simple !== undefined && isDue(simple))
     .map(([threadId]) => threadId)
     .sort(compareText);
 
