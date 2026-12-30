@@ -5,7 +5,7 @@ import type { MailMessage } from '../domain/mail-message.ts';
 import { messageRecordOf } from '../domain/message-record.ts';
 import { quotedWordsOf } from '../domain/quoted-part.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
-import { inKeyOrder } from '../domain/mail-state.ts';
+import { FILE_WAITS_MESSAGE, inKeyOrder } from '../domain/mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { renderFrontMatter } from '../domain/front-matter.ts';
 import type { Result } from '../domain/result.ts';
@@ -91,6 +91,10 @@ export type RenderThreadInput = {
   // the pictures the whole mailbox shares. The render hands back the records it used or added, which
   // the run folds in by key, so the index in `_meta` names every file the mailbox holds.
   readonly attachments: Readonly<Record<string, AttachmentRecord>>;
+  // Says that the thread has had its time in this run (`read-messages.ts`). Absent, it is read to its end.
+  readonly isOver?: () => boolean;
+  // The write before had no time for all the files: those that it stored are not fetched again.
+  readonly goesOn?: boolean;
   // The name of each mail folder by its id, so each message says where it sits. Absent for a group
   // inbox, which has no folders.
   readonly folders?: Readonly<Record<string, string>>;
@@ -128,7 +132,7 @@ const bodiesOf = async (deps: RenderThreadDeps, messages: ReadonlyArray<MailMess
   for (const message of messages) {
     const body = await deps.reader.messageMarkdown(message.id);
     if (!body.ok) return err(body.error);
-    parts.push({ message, body: body.value });
+    parts.push({ message, body: typeof body.value === 'string' ? body.value : body.value.text });
   }
   return ok(parts);
 };
@@ -238,6 +242,19 @@ const placeOf = (deps: RenderThreadDeps, input: RenderThreadInput, first: MailMe
   return { folder, relative, here: `${deps.mailboxRoot}/threads/${folder}` };
 };
 
+// The files of a conversation can take longer than its messages. When its time is over, the note is written with the files that are
+// there, and the next run goes on with the others.
+const FILE_WAITS = { kind: 'failed', reason: `throttled: ${FILE_WAITS_MESSAGE}` } as const;
+
+const whileInTime = (reader: ThreadReader, isOver: () => boolean = (): boolean => false): ThreadReader => {
+  const waits = err<MailReaderError>({ kind: 'throttled', message: FILE_WAITS_MESSAGE });
+  return {
+    ...reader,
+    attachmentBytes: async (messageId, id) => (isOver() ? waits : reader.attachmentBytes(messageId, id)),
+    attachmentMarkdown: async (messageId, id) => (isOver() ? waits : reader.attachmentMarkdown(messageId, id)),
+  };
+};
+
 // Each file is named on the conversation's row as it is converted: a thread carrying a dozen
 // attachments takes minutes, and a row that never changes looks like a run that stopped. A picture
 // is kept and nothing reads it, so its row says it is saved.
@@ -248,7 +265,8 @@ const announced = async (deps: RenderThreadDeps, label: string, converting: Conv
 };
 
 // The same for a document a message links to, named as the drive has it.
-const announcedLink = async (deps: RenderThreadDeps, label: string, converting: ConvertFileInput): Promise<ConvertOutcome> => {
+const announcedLink = async (deps: RenderThreadDeps, { label, isOver }: RenderThreadInput, converting: ConvertFileInput): Promise<ConvertOutcome> => {
+  if (isOver?.() === true) return FILE_WAITS;
   deps.progress.detail(label, `reading ${converting.item.name}`);
   return deps.convertFile(converting);
 };
@@ -300,7 +318,11 @@ const writeThread = async (
   const place = placeOf(deps, input, first);
   const relative = place.relative;
   const stamp = stampFor(deps, input, first, last);
-  const reading = { ...deps, convertAttachment: (converting: ConvertAttachmentInput): Promise<AttachmentOutcome> => announced(deps, input.label, converting) };
+  const reading = {
+    ...deps,
+    reader: whileInTime(deps.reader, input.isOver),
+    convertAttachment: (converting: ConvertAttachmentInput): Promise<AttachmentOutcome> => announced(deps, input.label, converting),
+  };
   const filePlace = {
     here: place.here,
     mailboxRoot: deps.mailboxRoot,
@@ -309,12 +331,13 @@ const writeThread = async (
     names: input.names,
     held: input.held,
     pathBudget: deps.pathBudget,
+    goesOn: input.goesOn,
   };
   const attachments = await attachmentsOf(reading, filePlace, parts, stamp);
   const following = {
     ...deps,
     archive: deps.kbRoot === undefined ? undefined : { ...deps, kbRoot: deps.kbRoot },
-    convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input.label, converting),
+    convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input, converting),
   };
   const followed = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, parts, {
     links: input.links,
