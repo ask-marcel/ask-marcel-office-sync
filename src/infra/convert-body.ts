@@ -3,7 +3,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { GraphErrorShape, MarcelCommand } from './drive-reader-marcel.ts';
-import { linesOf } from './lines-of.ts';
+import { flushed, linesOf } from './lines-of.ts';
 
 // The library converts the body of a message in the process that asks, in one piece of work that no timer of this process can end.
 // Tables in tables double that work at each level, so one automatic mail can take hours: the run stood still on it, brought no
@@ -70,6 +70,16 @@ const bodiesIn = (value: unknown): ReadonlyArray<string> => {
   return [...own, ...(Array.isArray(list) ? list.flatMap(bodiesIn) : [])];
 };
 
+// The same answer with no HTML in it, so that the command reads what is left of a post and has nothing to convert.
+const withoutBodies = (value: unknown): unknown => {
+  if (!isRecord(value)) return value;
+  const { body, value: list } = value;
+  return { ...value, ...(isRecord(body) ? { body: { ...body, content: '' } } : {}), ...(Array.isArray(list) ? { value: list.map(withoutBodies) } : {}) };
+};
+
+// The command that asks for more than one part of its message: the post, and then its replies.
+const IN_PARTS = 'convert-team-channel-message-to-markdown';
+
 type Size = { readonly characters: number; readonly depth: number };
 
 // A message at least half as large as one that took too long, with tables as deep, takes too long as well: it is not tried in the
@@ -94,15 +104,34 @@ const isAnswer = (done: unknown): done is Answer => {
   return done['ok'] === true ? isRecord(done['value']) && typeof done['value']['text'] === 'string' : done['ok'] === false && isRecord(done['error']);
 };
 
-// What one command read of its message so far.
-type Read = { readonly bodies: string[]; readonly size: () => Size; isLeft: boolean };
+// What the command says of the parts it read, as that some replies are missing.
+const noteOf = (done: unknown): unknown => (isRecord(done) && isRecord(done['value']) ? done['value']['note'] : undefined);
 
-const createRead = (): Read => {
+// What one command read of its message so far.
+// `refused` is the answer that a part of it got in place of its text.
+type Read = { readonly bodies: string[]; readonly size: () => Size; readonly isInParts: boolean; isLeft: boolean; refused?: string };
+
+const createRead = (command: string): Read => {
   const bodies: string[] = [];
-  return { isLeft: false, bodies, size: () => ({ characters: bodies.reduce((sum, html) => sum + html.length, 0), depth: Math.max(0, ...bodies.map(tableDepth)) }) };
+  return {
+    isLeft: false,
+    isInParts: command === IN_PARTS,
+    bodies,
+    size: () => ({ characters: bodies.reduce((sum, html) => sum + html.length, 0), depth: Math.max(0, ...bodies.map(tableDepth)) }),
+  };
 };
 
 const NOT_ASKED: Answer = err({ type: 'api_error', message: 'not converted' });
+
+// Keeps what an answer brought, and gives what the command gets of it. For a message that is left, that is nothing to convert.
+const taken = (read: Read, answer: Answer, isLeft: (read: Read) => boolean): Answer => {
+  if (answer.ok) read.bodies.push(...bodiesIn(answer.value));
+  else read.refused = answer.error.message;
+  read.isLeft ||= isLeft(read);
+  if (!read.isLeft) return answer;
+  if (!read.isInParts) return NOT_ASKED;
+  return answer.ok ? ok(withoutBodies(answer.value)) : answer;
+};
 
 type Lane = { child?: BodyChild; busy: boolean };
 
@@ -157,10 +186,12 @@ export const createBodyConversion = ({ start, timeoutMs, places, told, missing }
     return cause === 'too-long' ? `the conversion ${limit}` : `the conversion of a message like it ${limit}`;
   };
 
-  const plain = (read: Read, cause: Cause): Answer => {
+  // `note` is what the command said of the parts it read.
+  const plain = (read: Read, cause: Cause, note?: unknown): Answer => {
     const [size, reason] = [read.size(), reasonOf(cause)];
     told?.({ characters: size.characters, tableDepth: size.depth, cause });
-    return ok({ contentType: 'text/markdown', text: simpleBody(read.bodies.join('\n'), reason), simplified: true, reason });
+    const parts = { ...(note === undefined ? {} : { note }), ...(read.refused === undefined ? {} : { refused: read.refused }) };
+    return ok({ contentType: 'text/markdown', text: simpleBody(read.bodies.join('\n'), reason), simplified: true, reason, ...parts });
   };
 
   // The program that holds a message which does not end goes, and with it that work.
@@ -172,14 +203,11 @@ export const createBodyConversion = ({ start, timeoutMs, places, told, missing }
 
   const isSlow = (read: Read): boolean => slow.length > 0 && slow.some((one) => isLike(read.size(), one));
 
-  // Answers one call of the command. Once the message is like a slow one, each answer says no: with no body the command ends at once,
-  // and the program stays for the next message.
+  // Answers one call of the command. Once the message is like a slow one, there is nothing to convert: the command ends soon, and the
+  // program stays for the next message.
   const answered = async (graph: unknown, read: Read, line: Readonly<Record<string, unknown>>): Promise<Answer> => {
     const { ask, args } = line;
-    const answer = await answerOf(graph, String(ask), Array.isArray(args) ? args : []);
-    if (answer.ok) read.bodies.push(...bodiesIn(answer.value));
-    read.isLeft ||= isSlow(read);
-    return read.isLeft ? NOT_ASKED : answer;
+    return taken(read, await answerOf(graph, String(ask), Array.isArray(args) ? args : []), isSlow);
   };
 
   // What a program that ended, that took too long or that answered nonsense leaves of a message: its plain text. Nothing when the
@@ -188,12 +216,12 @@ export const createBodyConversion = ({ start, timeoutMs, places, told, missing }
     read.bodies.length === 0 || (!isLast && !isLarge(read.size())) ? stopped(own) : ended(own, read, cause);
 
   const doneOf = (own: Lane, read: Read, done: unknown, isLast: boolean): Answer | undefined => {
-    if (read.isLeft) return plain(read, 'like-one-before');
+    if (read.isLeft) return plain(read, 'like-one-before', noteOf(done));
     return isAnswer(done) ? done : leftOf(own, read, 'ended', isLast);
   };
 
   const converted = async (own: Lane, child: BodyChild, graph: unknown, asked: Asked, isLast: boolean): Promise<Answer | undefined> => {
-    const read = createRead();
+    const read = createRead(asked.command);
     child.say(JSON.stringify({ ...asked, methods: methodsOf(graph) }));
     for (;;) {
       const line = await within(child.next(), timeoutMs);
@@ -205,17 +233,12 @@ export const createBodyConversion = ({ start, timeoutMs, places, told, missing }
     }
   };
 
-  const convertedHere = async (given: MarcelCommand, graph: unknown, params: Record<string, string>): Promise<Answer> => {
-    const read = createRead();
-    const looking = async (method: string, args: ReadonlyArray<unknown>): Promise<Answer> => {
-      const answer = await answerOf(graph, method, args);
-      if (answer.ok) read.bodies.push(...bodiesIn(answer.value));
-      read.isLeft ||= isHeavy(read.size());
-      return read.isLeft ? NOT_ASKED : answer;
-    };
+  const convertedHere = async (given: MarcelCommand, graph: unknown, { command, params }: Asked): Promise<Answer> => {
+    const read = createRead(command);
+    const looking = async (method: string, args: ReadonlyArray<unknown>): Promise<Answer> => taken(read, await answerOf(graph, method, args), ({ size }) => isHeavy(size()));
     const looked = Object.fromEntries(methodsOf(graph).map((method) => [method, async (...args: ReadonlyArray<unknown>) => looking(method, args)]));
     const done = await given.execute(looked, params);
-    return read.isLeft ? plain(read, 'no-program') : done;
+    return read.isLeft ? plain(read, 'no-program', noteOf(done)) : done;
   };
 
   // Two programs at most for one message. When neither gave an answer, this computer has no program for it.
@@ -235,7 +258,7 @@ export const createBodyConversion = ({ start, timeoutMs, places, told, missing }
       execute: async (graph, params) => {
         const own = await lane();
         try {
-          return (await convertedIn(own, graph, { command, params })) ?? (await convertedHere(given, graph, params));
+          return (await convertedIn(own, graph, { command, params })) ?? (await convertedHere(given, graph, { command, params }));
         } finally {
           own.busy = false;
           waiting.shift()?.();
@@ -273,7 +296,7 @@ export const startBodyChild = (): BodyChild => {
     },
     say: (line) => {
       child.stdin.write(`${line}\n`);
-      void child.stdin.flush();
+      void flushed(child.stdin);
     },
     kill: () => child.kill('SIGKILL'),
   };

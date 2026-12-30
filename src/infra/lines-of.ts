@@ -11,3 +11,8 @@ export const linesOf = async function* (stream: ReadableStream<Uint8Array>): Asy
     parts.push(pieces.at(-1) ?? '');
   }
 };
+
+// Gives what was written to the program at the other end now, without a wait for it.
+export const flushed = async (sink: Bun.FileSink): Promise<void> => {
+  await sink.flush();
+};
