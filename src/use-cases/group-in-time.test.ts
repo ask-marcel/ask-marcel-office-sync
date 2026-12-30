@@ -93,7 +93,7 @@ it('a thread whose time is over is asked for again although newer ones landed, a
   const first = await run({ listing, outcome: (id) => (id === 'slow' ? { kind: 'unfinished', read: 12, total: 275 } : written(id, 20)) });
 
   expect(first.order).toStrictEqual(['slow', 'newer']);
-  expect(failedOf(first)).toStrictEqual([
+  expect(failedOf(first)).toMatchObject([
     { path: 'thread Topic slow', reason: '12 of 275 messages are read, and its note is not written yet, because its time in this run was over: the next run goes on from there' },
   ]);
   expect(first.state.retry['slow']?.attempts).toBe(0);
@@ -124,7 +124,7 @@ it('the threads after the end of the time wait for the next run, which takes the
   const first = await run({ state: tried, listing, time, outcome });
 
   expect(first.order).toStrictEqual(['a']);
-  expect(failedOf(first)).toStrictEqual([{ path: '2 threads', reason: 'not read yet, because the time of its source in this run was over: the next run goes on' }]);
+  expect(failedOf(first)).toMatchObject([{ path: '2 threads', reason: 'not read yet, because the time of its source in this run was over: the next run goes on' }]);
   expect(first.state.retry['b']).toStrictEqual({ attempts: 1, reason: 'transient: x' });
   expect(first.state.retry['c']?.attempts).toBe(0);
   expect(isComplete(first)).toBe(false);

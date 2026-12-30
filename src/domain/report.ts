@@ -1,3 +1,4 @@
+import type { Waits } from './waiting-reason.ts';
 import { extensionOf } from './conversion-plan.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 
@@ -15,6 +16,8 @@ export type ReportEntry = {
   readonly chatId?: string;
   readonly teamId?: string;
   readonly channelId?: string;
+  // The item failed at nothing, and the next run goes on with it.
+  readonly waits?: Waits;
 };
 
 // What one source left behind. Named here rather than beside the use-case that fills it, so both the

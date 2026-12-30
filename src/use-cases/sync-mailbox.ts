@@ -70,9 +70,9 @@ import { saveStateWith } from './paced-states.ts';
 import type { SaveState, SavesState } from './paced-states.ts';
 import type { Files, RemoveFolder } from './ports/files.ts';
 import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
-import { TIME_OVER, unfinishedReason } from '../domain/waiting-reason.ts';
+import { TIME_OVER, unfinishedNote, waitingNotes } from '../domain/waiting-reason.ts';
 import { isDueAgain } from './read-messages.ts';
-import { HEADERS_PART, LISTING_ALONE_PART, LISTING_PART, SEARCH_PART, oneAtLeast, waitingNotes } from './run-time.ts';
+import { HEADERS_PART, LISTING_ALONE_PART, LISTING_PART, SEARCH_PART, oneAtLeast } from './run-time.ts';
 import type { SourceTime } from './run-time.ts';
 import { inQueueOrder } from '../domain/mail-queue.ts';
 import type { Logger } from './ports/logger.ts';
@@ -840,9 +840,14 @@ const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {
 
 const OUT_OF_TIME: Rendered = { ...NOT_ASKED, stays: 'here' };
 
-const unfinished = (deps: SyncMailboxDeps, name: string, { read, total }: { readonly read: number; readonly total: number }): Rendered => {
+const unfinished = (deps: SyncMailboxDeps, { titles }: MailboxState, threadId: string, { read, total }: { readonly read: number; readonly total: number }): Rendered => {
   deps.logger.warn('thread.unfinished', { read, total });
-  return { apply: (carried) => carried, counted: { failed: 1 }, notes: { failed: [{ path: name, reason: unfinishedReason(read, total) }] }, stays: 'last' };
+  return {
+    apply: (carried) => carried,
+    counted: { failed: 1 },
+    notes: { failed: [unfinishedNote(reportedAs(titles, threadId), named(titles, threadId, ''), { read, total })] },
+    stays: 'last',
+  };
 };
 
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
@@ -883,7 +888,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     return { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, threadId);
-  if (rendered.value.kind === 'unfinished') return unfinished(deps, reportedAs(state.titles, threadId), rendered.value);
+  if (rendered.value.kind === 'unfinished') return unfinished(deps, state, threadId, rendered.value);
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
   const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) =>
