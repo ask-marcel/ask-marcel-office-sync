@@ -19,9 +19,12 @@ change nothing by hand.
 
 ### Changes for callers
 
-- **An `update` that does not run in a terminal ends after 24 minutes.** What is left waits for the next run: the exit code is then 3, and
+- **An `update` that does not run in a terminal ends after 29 minutes.** What is left waits for the next run: the exit code is then 3, and
   `kb/_sync-report.md` names what waits. When your program gives it more time or less, use `--time-limit <minutes>`; `0` is no limit, as before.
-  When your program stops an update after less than 30 minutes, give a limit that is 6 minutes shorter than that.
+  When your program stops an update after less than 34 minutes, give a limit that is 4 minutes shorter than that.
+- **A library, a group or a team whose list alone takes longer than the limit does not come in.** Its list starts again in each run, and the
+  sources after it get no time. The report names it. Run the update one time in a terminal, or with a longer limit.
+- The look for new sources is skipped when 90 percent of the time is used. A later update does it.
 - The lines `still:` can have more after the count: `mailbox 3/40, reading message 37 of 275`. A line `stop:` can say `its time in this run was
   over`. Neither holds a name.
 - A file of a conversation whose time was over is in the list of failures with `the time of its conversation in this run was over`. It is no try.
@@ -31,8 +34,9 @@ change nothing by hand.
 ### New
 
 - A message that takes longer than one minute to convert gets its plain text in the note, with a line that says so. It is tried again after
-  one week, and with a new version of the library.
+  one week, and with a new version of the library. A post of a team is treated in the same way, and its plain text has the replies too.
 - `--time-limit <minutes>` for `update`.
+- Each run writes at least one conversation while something waits, however long the look into the folders takes.
 - The list of a mailbox keeps its place too. When the time is over in the middle of a folder, or among many new conversations, the next run goes
   on from there. Before, a run that was stopped there began the whole list again.
 

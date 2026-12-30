@@ -119,9 +119,9 @@ minutes, and it stops when a run from another place takes the lock.
 
 ### An update that nobody watches ends by itself
 
-An `update` that does not run in a terminal ends by itself after 24 minutes. A program that starts it and stops it after 30 minutes thus
-finds a run that ended well, with its report. Use `--time-limit <minutes>` for another limit, and `--time-limit 0` for none. In a terminal
-there is no limit when you give none.
+An `update` that does not run in a terminal ends by itself after 29 minutes, with its report. Ask Marcel stops a full update after 34. When your
+own program stops it earlier, give it a limit that is 4 minutes shorter than yours with `--time-limit <minutes>`. `--time-limit 0` is no limit.
+In a terminal there is no limit when you give none.
 
 ```bash
 ask-marcel-office-sync update --time-limit 8
@@ -129,14 +129,19 @@ ask-marcel-office-sync update --time-limit 8
 
 - The mailbox is read first. It begins no new conversation after half of the time, and stops after 60 percent of it. Thus the calendar, the
   chats and the files get their turn in each run. With `--only mailbox` it has 90 percent of the time.
+- **Each run writes at least one conversation while something waits.** When the queue holds one, the look into the folders takes at most 40
+  percent of the time for mail. A thread of a group inbox has the same rule.
+- One conversation gets 30 percent of the time at most (see [A conversation that takes too long](notes-mail.md#a-conversation-that-takes-too-long)).
 - A first copy, or one with an earlier `--since`, can have more folders and new conversations than one run can list. The run keeps the place where
   it was, in the middle of a folder too, and the next one goes on from there.
-- Only mail keeps its place in such a list. For the first copy of a very large library, group or team, use a terminal, or a longer limit, or
-  `--time-limit 0`.
-- One conversation gets 30 percent of the time at most (see [A conversation that takes too long](notes-mail.md#a-conversation-that-takes-too-long)).
+- **A very long list of a library, a group or a team must fit in the time of one run.** Only mail keeps its place in a list. Files and threads
+  that were read stay, but a list that was not read to its end starts again in the next run. Then the source never comes in, and the sources
+  after it get no time. `kb/_sync-report.md` names it with `its time in this run was over`. Run the update one time in a terminal, or with a
+  longer limit.
 - What is not read stays queued. The next run goes on there. `kb/_sync-report.md` names each source, and how much waits.
 - A run with something that waits ends with code 3.
-- After its last source, the run writes its report. A look for new sources can then take up to 4 minutes more. It is not in the limit.
+- After its last source, the run writes its report. The look for new sources is skipped when 90 percent of the time is used, and a later update
+  does it. A `prune` after the update has no limit.
 - A run of a first copy without `update` has no limit.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
@@ -393,7 +398,7 @@ libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes 
 | `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see [How far back](how-far-back.md#how-far-back)) |
 | `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see [A window that moves](how-far-back.md#a-window-that-moves)) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
-| `--time-limit <minutes>` | Only with `update`: end by itself after this time, and go on in the next update. `0` is no limit. Default: 24 when the run is not in a terminal, else no limit (see [An update that nobody watches ends by itself](#an-update-that-nobody-watches-ends-by-itself)) |
+| `--time-limit <minutes>` | Only with `update`: end by itself after this time, and go on in the next update. `0` is no limit. Default: 29 when the run is not in a terminal, else no limit (see [An update that nobody watches ends by itself](#an-update-that-nobody-watches-ends-by-itself)) |
 | `--dry-run` | Report what would be done and write nothing |
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
 | `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
