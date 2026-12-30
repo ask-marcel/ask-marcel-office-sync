@@ -29,6 +29,8 @@ change nothing by hand.
   over`. Neither holds a name.
 - A file of a conversation whose time was over is in the list of failures with `the time of its conversation in this run was over`. It is no try.
 - `kb/Mailbox/.unfinished/` and the same folder in a group inbox are new. They hold what was read of a slow conversation. Do not read them.
+- A row of `problems.jsonl` about an item that only waits for the next run has the field `waits`, which says what waits. Refer to
+  [docs/problems-file.md](docs/problems-file.md).
 - A run that goes on with a queue of an earlier run now reads the folders of the mailbox too.
 
 ### New

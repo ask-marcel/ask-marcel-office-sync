@@ -85,6 +85,18 @@ field as `null`.
 
 Version 0.3.0 and older do not write these three fields.
 
+A `failed` row about an item that only waits has the field `waits`. No other row has it, and version 0.8.0 and older do not write it. Nothing
+went wrong with this item: its time in this run was over, and the next run goes on with it by itself. The value says what waits, and some
+values bring more fields. Do not read this from the text of `message`.
+
+| `waits` | What waits | More fields |
+|---|---|---|
+| `conversation` | A conversation of a mailbox or a thread of a group inbox that was read in part. | `subject`: text, or `null` when only its id is known. `read` and `total`: how many of its messages are read. |
+| `not-read` | What the run did not come to. New mail can be in it. | `count`: how many. `what`: `folders`, `conversations` or `threads`, also when `count` is 1. |
+| `file` | A file of a conversation that has more files. | None. |
+
+A source that was stopped (`failed at time`) and a mailbox of which no folder was read do not have the field.
+
 Example (one line, made-up values):
 
 ```json
