@@ -149,6 +149,9 @@ jobs:
         run: |
           bun scripts/release-tarball.ts release-out
           bun scripts/check-release-tarball.ts release-out/*.tgz
+      # A process that is killed, and a folder with spaces in its name, are not the same on Windows.
+      - name: the program that converts messages, and what a run keeps on the disk
+        run: bun test src/infra/body-program.test.ts src/infra/body-child.test.ts src/infra/kept-on-disk.test.ts
   # The check that the branch rule requires (scripts/host-ruleset.json), by its name. `always()`: a job
   # that is skipped because one before it failed counts as passed for that rule. So this one always
   # runs, and it is red for a job that failed, was cancelled or was skipped.
