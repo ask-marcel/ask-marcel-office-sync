@@ -37,7 +37,8 @@ export type SourceWaitsDeps = {
     // The first wait of a source that is too long to make.
     readonly refused: (kind: SourceKind | undefined, ms: number) => void;
     readonly alive: (kind: SourceKind) => void;
-    readonly stop: (kind: SourceKind) => void;
+    // `isTime`: it did not wait for Microsoft, but the time it had in this run was over.
+    readonly stop: (kind: SourceKind, isTime?: true) => void;
   };
 };
 
@@ -57,7 +58,8 @@ export type SourceWaits = Waits & {
   // Changes the disk. A source that stops waits for a change that has begun, and begins no other.
   readonly onDisk: <T>(change: () => Promise<T>) => Promise<T>;
   // Does the work of one source. Nothing comes back when it had to stop: Microsoft is too busy, or silent.
-  readonly source: <T>(kind: SourceKind, work: () => Promise<T>) => Promise<T | undefined>;
+  // With `leftMs`, it also stops once that time is over.
+  readonly source: <T>(kind: SourceKind, work: () => Promise<T>, leftMs?: number) => Promise<T | undefined>;
   // Does work that reads what sources there are, which never stops.
   readonly between: <T>(work: () => Promise<T>) => Promise<T>;
 };
@@ -99,14 +101,14 @@ type Running = {
   answered: boolean;
   tooLong: number;
   stopped: boolean;
-  readonly stop: () => void;
+  readonly stop: (isTime?: true) => void;
 };
 
 const NEVER = new Promise<never>(() => {});
 
 export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
   const { now } = deps;
-  const running = (kind: SourceKind | undefined, stop: () => void): Running => ({
+  const running = (kind: SourceKind | undefined, stop: Running['stop']): Running => ({
     kind,
     silence: createSilence(now),
     changes: new Set(),
@@ -149,9 +151,11 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
   const standsStill = (of: Running): boolean => of.open === 0 && now() - of.moved >= STANDS_STILL_MS;
 
   // Looks at a source again and again: it stops after too long a silence, and else says now and then that it works.
-  const watched = (of: Running, kind: SourceKind): (() => void) => {
+  const watched = (of: Running, kind: SourceKind, leftMs: number): (() => void) => {
     let told = now();
+    const until = now() + leftMs;
     return deps.every(LOOK_EVERY_MS, () => {
+      if (now() >= until) return of.stop(true);
       const limit = nobodyAnswers ? Math.min(SHORT_SILENCE_MS, deps.silenceMs) : deps.silenceMs;
       if (of.silence.read() >= limit || standsStill(of)) return of.stop();
       if (now() - told < ALIVE_EVERY_MS) return;
@@ -195,19 +199,20 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
         return done;
       });
     },
-    source: async (kind, work) => {
+    source: async (kind, work, leftMs = Number.POSITIVE_INFINITY) => {
       let end = (): void => {};
       const ended = new Promise<undefined>((resolve) => {
         end = () => resolve(undefined);
       });
-      const of = running(kind, () => {
+      const of = running(kind, (isTime) => {
         if (of.stopped) return;
         of.stopped = true;
-        nobodyAnswers = !of.answered;
-        deps.say.stop(kind);
+        // A source whose time is over says nothing of Microsoft.
+        if (isTime === undefined) nobodyAnswers = !of.answered;
+        deps.say.stop(kind, isTime);
         end();
       });
-      const letBe = watched(of, kind);
+      const letBe = watched(of, kind, leftMs);
       try {
         const done = await Promise.race([store.run(of, work), ended]);
         if (of.stopped) await Promise.allSettled(of.changes);

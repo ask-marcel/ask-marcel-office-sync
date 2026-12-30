@@ -5,23 +5,42 @@ export type RunProgress = Progress & {
   readonly aside: (print: () => void) => void;
   // How many of how many things are done, of the kind that is counted now.
   readonly counted: () => { readonly done: number; readonly total: number };
+  // Where the work is, in numbers and with no name of a source or a thing: `12/40, reading message 37 of 275`.
+  readonly place: () => string;
 };
+
+// What a thing says of its own progress, when it holds no name: the name of a file stays on the screen.
+const IN_NUMBERS = /^(?:(?:reading|looking for the files of) message \d+ of \d+|\d+ (?:messages?|pages?) read)$/;
+// What is counted, when it is not the things of the source themselves.
+const PHASE = /, (?:reading folders|new conversations)$/;
 
 // Counts what any progress is told. A block that cannot step aside lets the line be printed as it is.
 export const withCount = (progress: Progress & Partial<Pick<RunProgress, 'aside'>>): RunProgress => {
   let [done, total] = [0, 0];
+  let [phase, inside] = ['', ''];
   return {
     ...progress,
-    start: (count, what) => {
+    start: (count, name) => {
       [done, total] = [0, count];
-      progress.start(count, what);
+      [phase, inside] = [PHASE.exec(name)?.[0] ?? '', ''];
+      progress.start(count, name);
     },
     step: (label) => {
       done += 1;
+      inside = '';
       progress.step(label);
+    },
+    detail: (label, text) => {
+      if (IN_NUMBERS.test(text)) inside = `, ${text}`;
+      progress.detail(label, text);
+    },
+    done: () => {
+      [total, phase, inside] = [0, '', ''];
+      progress.done();
     },
     aside: progress.aside ?? ((print) => print()),
     counted: () => ({ done, total }),
+    place: () => (total === 0 ? '' : `${done}/${total}${phase}${inside}`),
   };
 };
 

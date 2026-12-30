@@ -170,9 +170,16 @@ export const renderWaitRefused = (at: string, kind: string | undefined, ms: numb
   `busy: ${at} ${kind ?? 'sources'}, Microsoft asks for a wait of ${Math.round(ms / 1000)} s, too long for this run`;
 
 // How much is done as the progress bar counts it: the source can count more than one kind of thing in turn.
-export const renderSourceAlive = (at: string, kind: string, done: number, total: number): string => ['still:', at, kind, ...(total === 0 ? [] : [`${done}/${total}`])].join(' ');
+// `place`: the count with more words, which has no name in it.
+export const renderSourceAlive = (at: string, kind: string, done: number, total: number, place = `${done}/${total}`): string =>
+  ['still:', at, kind, ...(total === 0 ? [] : [place])].join(' ');
 
-export const renderSourceStop = (at: string, kind: string): string => `stop: ${at} ${kind}, Microsoft was busy or silent for too long`;
+// `overAt`: its time was over, and where its work was then.
+export const renderSourceStop = (at: string, kind: string, overAt?: string): string =>
+  [
+    `stop: ${at} ${kind}`,
+    ...(overAt === undefined ? ['Microsoft was busy or silent for too long'] : ['its time in this run was over', ...(overAt === '' ? [] : [`at ${overAt}`])]),
+  ].join(', ');
 export const renderNewSources = (count: number): string => `new sources: ${count}`;
 
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.

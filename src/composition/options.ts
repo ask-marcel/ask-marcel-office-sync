@@ -33,6 +33,8 @@ export type Options = {
   readonly concurrency: number;
   // How long one file may take to convert before it is stopped. None means the composition decides.
   readonly convertTimeoutSeconds?: number;
+  // After how many minutes an update ends by itself. Zero: it goes on to its end.
+  readonly timeLimitMinutes?: number;
   readonly assumeYes: boolean;
   readonly mailbox: boolean;
   readonly people: boolean;
@@ -131,6 +133,7 @@ const FLAGS_WITH_VALUE = new Set([
   '--since',
   '--since-days',
   '--max-age',
+  '--time-limit',
   '--only',
   '--skip',
   '--keep-runs',
@@ -166,6 +169,13 @@ const withMaxAge = (options: Options, value: string): Result<Options, OptionsErr
   const minutes = Number(value);
   if (!Number.isInteger(minutes) || minutes < 1) return err({ kind: 'bad-option', message: `--max-age expects a whole number of minutes, at least 1, got: ${value}` });
   return ok({ ...options, maxAgeMinutes: minutes });
+};
+
+const withTimeLimit = (options: Options, value: string): Result<Options, OptionsError> => {
+  const minutes = Number(value);
+  if (value.trim() === '' || !Number.isInteger(minutes) || minutes < 0)
+    return err({ kind: 'bad-option', message: `--time-limit expects a whole number of minutes, or 0 for no limit, got: ${value}` });
+  return ok({ ...options, timeLimitMinutes: minutes });
 };
 
 const withKeepRuns = (options: Options, value: string): Result<Options, OptionsError> => {
@@ -269,6 +279,7 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--since', withSince],
   ['--since-days', withSinceDays],
   ['--max-age', withMaxAge],
+  ['--time-limit', withTimeLimit],
   withKinds('only'),
   withKinds('skip'),
   ['--keep-runs', withKeepRuns],
@@ -396,6 +407,7 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
   const commands = named.filter((token) => COMMANDS.has(token));
   if (commands.length > 1) return err({ kind: 'bad-option', message: `give only one command, not ${commands[0]} and ${commands[1]}` });
   if (options.maxAgeMinutes !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--max-age works only with update' });
+  if (options.timeLimitMinutes !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--time-limit works only with update' });
   if (options.scope !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--only and --skip work only with update' });
   if (options.since !== undefined && options.sinceDays !== undefined) return err({ kind: 'bad-option', message: 'give --since or --since-days, not both' });
   return checkedCommand(options, named);
@@ -404,6 +416,17 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
 // Only a sync that can ask questions has a person at the computer. An `update`, a `get` or a run
 // with `--yes` can run with no person, so a lapsed sign-in must stop it, not wait for a browser.
 export const asksAPerson = (options: Options): boolean => options.command === 'sync' && !options.assumeYes;
+
+// What starts an update again and again stops it after half an hour, as a rule. One that nobody watches ends before that, with
+// the time for the look for new sources after it.
+const UNWATCHED_MINUTES = 24;
+
+// After how many minutes this run ends by itself. A person at a terminal sees that it works, and stops it when they want.
+export const timeLimitOf = ({ command, timeLimitMinutes }: Options, isTerminal: boolean): number | undefined => {
+  if (command !== 'update') return undefined;
+  const minutes = timeLimitMinutes ?? (isTerminal ? 0 : UNWATCHED_MINUTES);
+  return minutes === 0 ? undefined : minutes;
+};
 
 // The command a run that writes holds the knowledge base under. A dry run writes nothing, so it
 // takes no lock and can run beside another ask-marcel-office-sync.
@@ -450,6 +473,9 @@ export const USAGE = [
   '  --since-days <n>    reach back n days from the day of each run, and keep the count for every later run',
   '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
+  '  --time-limit <minutes>',
+  '                      with update: end after this time, and go on in the next update (default 24 when no person is at',
+  '                      a terminal, else no limit; 0 for no limit)',
   '  --only <kinds>      with update: sync only these kinds of source, with commas: mailbox,chats,team',
   '  --skip <kinds>      with update: leave these kinds of source out, with commas: lists,plan',
   '  --keep-runs <days>  keep the change and problem files of kb/_runs/ for this many days (default 7)',

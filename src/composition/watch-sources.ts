@@ -6,6 +6,8 @@ import type { PacedStates } from '../use-cases/paced-states.ts';
 import { peekAt } from '../use-cases/peek-at.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
+import { NO_TIME_LIMIT } from '../use-cases/run-time.ts';
+import type { RunTime } from '../use-cases/run-time.ts';
 import type { Config } from './config.ts';
 
 type Sync<I, R> = (input: I) => Promise<Result<R, StepError>>;
@@ -36,6 +38,9 @@ export type WatchSourcesDeps = {
   readonly waits: Pick<SourceWaits, 'source'>;
   readonly states: Pick<PacedStates, 'during'>;
   readonly started: (kind: SourceKind) => void;
+  // The time of the run, and where the work is. Absent, the run has no limit.
+  readonly time?: Pick<RunTime, 'leftFor'>;
+  readonly place?: () => string;
   // Saves what the source leaves for the next run, also when it had to stop.
   // `isWhole`: it came to its end, and the disk took its last save.
   readonly ended?: (isWhole: boolean) => Promise<void>;
@@ -43,7 +48,23 @@ export type WatchSourcesDeps = {
   readonly stopped: () => void;
 };
 
-const TOO_LONG = 'Microsoft was busy or did not answer for too long, so this source stopped here. What is saved stays, and the next run goes on from there';
+const NOT_BEGUN = 'the time of this run was over before this source began. The next run goes on';
+
+const stoppedAt = (why: string, place: string): string =>
+  [why, ...(place === '' ? [] : [`at ${place}`]), 'so this source stopped here. What is saved stays, and the next run goes on from there'].join(', ');
+
+const isOver = (leftMs: number | undefined): boolean => leftMs !== undefined && leftMs <= 0;
+
+const tooLate = (message: string): Result<never, StepError> => err({ step: 'time', cause: 'throttled', message });
+
+// What a source is that had to stop: where its work was is asked before its bar goes.
+const stoppedFor = ({ time = NO_TIME_LIMIT, place = () => '', stopped }: WatchSourcesDeps, kind: SourceKind): Result<never, StepError> => {
+  const at = place();
+  stopped();
+  return isOver(time.leftFor(kind))
+    ? tooLate(stoppedAt('its time in this run was over', at))
+    : err({ step: 'waits', cause: 'throttled', message: stoppedAt('Microsoft was busy or did not answer for too long', at) });
+};
 
 // The same sync, said when it starts, with a limit for its waits and with its saves paced. One that had
 // to stop is a source that failed: the run names it and goes on with the next one.
@@ -51,13 +72,13 @@ export const createWatchSources =
   (deps: WatchSourcesDeps) =>
   <I, R>(kind: SourceKind, sync: Sync<I, R>): Sync<I, R> =>
   async (input) => {
+    const { leftFor } = deps.time ?? NO_TIME_LIMIT;
+    const leftMs = leftFor(kind);
+    if (isOver(leftMs)) return tooLate(NOT_BEGUN);
     deps.started(kind);
     const work = async (): ReturnType<typeof sync> => sync(input);
-    const { done, saved } = await deps.states.during(async () => deps.waits.source(kind, work));
+    const { done, saved } = await deps.states.during(async () => deps.waits.source(kind, work, leftMs));
     await deps.ended?.(saved.ok && done?.ok === true);
-    if (done === undefined) {
-      deps.stopped();
-      return err({ step: 'waits', cause: 'throttled', message: TOO_LONG });
-    }
+    if (done === undefined) return stoppedFor(deps, kind);
     return done.ok && !saved.ok ? err({ step: 'saveState', cause: saved.error.kind, message: saved.error.message }) : done;
   };
