@@ -33,6 +33,8 @@ change nothing by hand.
 - A message that takes longer than one minute to convert gets its plain text in the note, with a line that says so. It is tried again after
   one week, and with a new version of the library.
 - `--time-limit <minutes>` for `update`.
+- The list of a mailbox keeps its place too. When the time is over in the middle of a folder, or among many new conversations, the next run goes
+  on from there. Before, a run that was stopped there began the whole list again.
 
 ## 0.8.0 (2026-12-30)
 

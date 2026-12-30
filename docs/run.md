@@ -128,7 +128,11 @@ ask-marcel-office-sync update --time-limit 8
 ```
 
 - The mailbox is read first. It begins no new conversation after half of the time, and stops after 60 percent of it. Thus the calendar, the
-  chats and the files get their turn in each run.
+  chats and the files get their turn in each run. With `--only mailbox` it has 90 percent of the time.
+- A first copy, or one with an earlier `--since`, can have more folders and new conversations than one run can list. The run keeps the place where
+  it was, in the middle of a folder too, and the next one goes on from there.
+- Only mail keeps its place in such a list. For the first copy of a very large library, group or team, use a terminal, or a longer limit, or
+  `--time-limit 0`.
 - One conversation gets 30 percent of the time at most (see [A conversation that takes too long](notes-mail.md#a-conversation-that-takes-too-long)).
 - What is not read stays queued. The next run goes on there. `kb/_sync-report.md` names each source, and how much waits.
 - A run with something that waits ends with code 3.
