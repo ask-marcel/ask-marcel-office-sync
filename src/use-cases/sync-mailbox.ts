@@ -14,6 +14,8 @@ import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
 import type { AttachmentRecord, LinkedRecord, MailboxState, SweptMarks, ThreadRecord } from '../domain/mail-state.ts';
+import { MAIN_FOLDERS, turnsOf, unknownMain } from '../domain/main-folders.ts';
+import type { FolderTurn } from '../domain/main-folders.ts';
 import { WELL_KNOWN_FOLDERS, unknownFolders, withWellKnown } from '../domain/well-known-folders.ts';
 import {
   MAILBOX_ID,
@@ -72,7 +74,7 @@ import type { Files, RemoveFolder } from './ports/files.ts';
 import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
 import { TIME_OVER, unfinishedNote, waitingNotes } from '../domain/waiting-reason.ts';
 import { isDueAgain } from './read-messages.ts';
-import { HEADERS_PART, LISTING_ALONE_PART, LISTING_PART, SEARCH_PART, oneAtLeast } from './run-time.ts';
+import { HEADERS_PART, LISTING_ALONE_PART, LISTING_PART, MAIN_FOLDER_SHARE, SEARCH_PART, oneAtLeast } from './run-time.ts';
 import type { SourceTime } from './run-time.ts';
 import { inQueueOrder } from '../domain/mail-queue.ts';
 import type { Logger } from './ports/logger.ts';
@@ -89,6 +91,7 @@ import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { busyThread } from './render-thread.ts';
 import { createBusyStreak } from './busy-streak.ts';
+import type { BusyStreak } from './busy-streak.ts';
 import { folderTree } from './mail-folder-tree.ts';
 import type { FolderTree } from './mail-folder-tree.ts';
 import { searchLostMail } from './search-lost-mail.ts';
@@ -216,7 +219,8 @@ const save = async (deps: SavesState, path: string, state: MailboxState, dryRun:
 type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage>; readonly cutShort?: boolean; readonly goesOn?: boolean };
 
 // The part of the input that says how far the read of a folder goes: back to a day, and for how long.
-type Reach = Pick<SyncMailboxInput, 'since'> & { readonly isOver?: IsOver };
+// `ofMain` starts the time of one of the two main folders.
+type Reach = Pick<SyncMailboxInput, 'since'> & { readonly isOver?: IsOver; readonly ofMain?: () => IsOver };
 
 type IsOver = () => boolean;
 
@@ -525,7 +529,8 @@ const queueWork = async (
   const sweeping = resumes ? { ...deps, progress: SILENT } : deps;
   const folders = await folderTree(sweeping, state);
   if (!folders.ok) return resumes && folders.error.kind !== 'auth' ? ok(onlyQueued(state, opened, folders.error)) : refusedStep('listFolders', folders.error);
-  const reached = withUnsweptFolders(sweptFrom(deps, await namesRead(deps, state, folders.value, resumes), input.since), folders.value.unswept, resumes);
+  const named = await mainFoldersRead(deps, input, await namesRead(deps, state, folders.value, resumes));
+  const reached = withUnsweptFolders(sweptFrom(deps, named, input.since), folders.value.unswept, resumes);
   const searched = await searchedBefore(deps, input, { reached, folders: folders.value, statePath, resumes });
   if (!searched.ok) return searched;
   const work: SweepWork = { before: state, folders: folders.value, statePath, resumes, opened, searched: searched.value };
@@ -550,7 +555,10 @@ type SweepWork = {
 const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, work: SweepWork): Promise<Result<Searched, StepError>> => {
   const { before, folders, statePath, resumes, opened, searched } = work;
   deps.progress.start(folders.swept.length, SWEEPING);
-  const swept = await sweepFolders(deps, searched.state, folders, { since: input.since, isOver: input.time?.partOf(resumes ? LISTING_PART : LISTING_ALONE_PART) });
+  const part = resumes ? LISTING_PART : LISTING_ALONE_PART;
+  const { since, time } = input;
+  const reach: Reach = time === undefined ? { since } : { since, isOver: time.partOf(part), ofMain: () => time.partOf(part * MAIN_FOLDER_SHARE) };
+  const swept = await sweepFolders(deps, searched.state, folders, reach);
   deps.progress.done();
   if (!swept.ok) return refusedStep('sweepFolder', swept.error);
   const { askFirst } = askFirstOf({ mail: swept.value.waiting, inside: folders.waiting });
@@ -611,6 +619,22 @@ const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, tree: F
   return withRoles(current, answered, tree);
 };
 
+// The ids of the Inbox and Sent Items, asked for only by a run with a time limit, while the state does not hold them. A mailbox that
+// does not give them, or is refused, has its folders in the order they came: nothing fails for it.
+const mainFoldersRead = async (deps: SyncMailboxDeps, { time }: SyncMailboxInput, state: MailboxState): Promise<MailboxState> => {
+  if (time === undefined) return state;
+  let { mainFolders } = state;
+  for (const key of unknownMain(mainFolders)) {
+    const id = await deps.reader.wellKnownFolderId(MAIN_FOLDERS[key]);
+    if (!id.ok) {
+      deps.logger.warn('mail.well-known-unread', { wellKnown: MAIN_FOLDERS[key], cause: id.error.kind });
+      break;
+    }
+    if (id.value !== undefined) mainFolders = { ...mainFolders, [key]: id.value };
+  }
+  return mainFolders === undefined ? state : { ...state, mainFolders };
+};
+
 // The roles of the folders follow from the two ids. Without the id of the trash there are none to find,
 // and with the junk unread, a first run finds none either: a folder that nobody could name is not a folder
 // with no role. After that the junk held before stays; the trash is always as the walk finds it now.
@@ -636,16 +660,23 @@ const passedOver = (state: MailboxState, folder: MailFolder): MailboxState => {
   return withFolderCursor(state, folder.id, folder.name, known?.deltaLink, known?.filtered);
 };
 
-// `later`: how many folders were not read to their end, because the time was over.
-type Sweeping = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly answered: boolean; readonly later: number; readonly first?: MailReaderError };
+// `later`: the folders that were not read to their end, because the time was over. `isOtherRead`: one that is not a main folder answered.
+type Sweeping = Swept & {
+  readonly refused: ReadonlyArray<ReportEntry>;
+  readonly answered: boolean;
+  readonly isOtherRead: boolean;
+  readonly later: ReadonlySet<string>;
+  readonly first?: MailReaderError;
+};
 
-const answeredBy = (carried: Sweeping, folder: MailFolder, { state, messages, cutShort, goesOn }: Swept): Sweeping => ({
+const answeredBy = (carried: Sweeping, { folder, as }: FolderTurn, { state, messages, cutShort, goesOn }: Swept): Sweeping => ({
   ...carried,
   state,
   messages: [...carried.messages, ...messages],
   refused: [...carried.refused, ...cutShortNotes(`folder ${folder.name}`, cutShort)],
   answered: true,
-  later: carried.later + (goesOn === true ? 1 : 0),
+  isOtherRead: carried.isOtherRead || as === 'other',
+  later: new Set([...[...carried.later].filter((id) => id !== folder.id), ...(goesOn === true ? [folder.id] : [])]),
 });
 
 // A folder that no list of this run named, and that is gone, was deleted since: that is no failure.
@@ -660,47 +691,56 @@ const refusedBy = (deps: SyncMailboxDeps, carried: Sweeping, folder: MailFolder,
   };
 };
 
-// One folder answers before the time is asked, so each run gets further.
-const isForLater = ({ answered }: Sweeping, { isOver }: Reach): boolean => answered && isOver?.() === true;
+// A main folder has its own part of the time. One of the others answers before the time is asked, so each run gets further with them.
+const isForLater = ({ isOtherRead }: Sweeping, { as }: FolderTurn, { isOver }: Reach): boolean => as !== 'main' && (isOtherRead || as === 'rest') && isOver?.() === true;
 
-const leftForLater = (carried: Sweeping, folder: MailFolder): Sweeping => ({ ...carried, state: passedOver(carried.state, folder), later: carried.later + 1 });
-
-// The next run begins with a folder that was not asked for, or not read to its end.
-const comesFirst = (over: MailReaderError | undefined, swept: Result<Swept, MailReaderError>): boolean => over !== undefined || (swept.ok && swept.value.goesOn === true);
+const leftForLater = (carried: Sweeping, folder: MailFolder): Sweeping => ({ ...carried, state: passedOver(carried.state, folder), later: new Set([...carried.later, folder.id]) });
 
 const sweepUnless = async (over: MailReaderError | undefined, sweep: () => Promise<Result<Swept, MailReaderError>>): Promise<Result<Swept, MailReaderError>> =>
   over === undefined ? sweep() : err(over);
 
 const sweptBy = ({ answered, first, later, ...done }: Sweeping, waiting: ReadonlyArray<string>): SweptFolders => ({
   ...done,
-  refused: [...done.refused, ...waitingNotes(later, 'folders')],
+  refused: [...done.refused, ...waitingNotes(later.size, 'folders')],
   waiting,
   ...(answered || first === undefined ? {} : { ended: first }),
 });
 
+type FolderSweep = { readonly tree: FolderTree; readonly reach: Reach; readonly streak: BusyStreak; readonly busy: Set<string> };
+
+const sweepTurn = async (deps: SyncMailboxDeps, carried: Sweeping, turn: FolderTurn, { tree, reach, streak, busy }: FolderSweep): Promise<Result<Sweeping, MailReaderError>> => {
+  const { folder, as } = turn;
+  if (isForLater(carried, turn, reach)) return ok(leftForLater(carried, folder));
+  deps.progress.begin(folder.name);
+  const over = streak.over();
+  const isOver = as === 'main' ? reach.ofMain?.() : reach.isOver;
+  const swept = await sweepUnless(over, async () => sweepFolder(deps, carried.state, folder, { ...reach, isOver }));
+  if (!swept.ok && swept.error.kind === 'auth') return swept;
+  if (as !== 'rest') deps.progress.step(folder.name);
+  if (over !== undefined) busy.add(folder.id);
+  streak.heard(swept.ok ? undefined : swept.error);
+  return ok(swept.ok ? answeredBy(carried, turn, swept.value) : refusedBy(deps, carried, folder, swept.error, tree.unlisted.has(folder.id)));
+};
+
 // A folder that is refused costs only itself. When Microsoft is busy for a few folders in a row, the others are
 // not asked for, and the next run begins with them. So it does when the time of the mailbox is over: what the others gave is queued
-// and saved with their cursors.
+// and saved with their cursors. The Inbox and Sent Items come before all others in each run, for a part of the time, and go on after
+// them with what is left of it.
 const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: FolderTree, reach: Reach): Promise<Result<SweptFolders, MailReaderError>> => {
-  const streak = createBusyStreak();
-  const passed: string[] = [];
+  const sweep: FolderSweep = { tree, reach, streak: createBusyStreak(), busy: new Set() };
   const before = state.askFirst?.mail ?? [];
-  let current: Sweeping = { state, messages: [], refused: [], answered: false, later: 0 };
-  for (const folder of inTurn(tree.swept, before)) {
-    if (isForLater(current, reach)) {
-      passed.push(folder.id);
-      current = leftForLater(current, folder);
-      continue;
-    }
-    deps.progress.begin(folder.name);
-    const over = streak.over();
-    const swept = await sweepUnless(over, async () => sweepFolder(deps, current.state, folder, reach));
-    if (!swept.ok && swept.error.kind === 'auth') return swept;
-    deps.progress.step(folder.name);
-    if (comesFirst(over, swept)) passed.push(folder.id);
-    streak.heard(swept.ok ? undefined : swept.error);
-    current = swept.ok ? answeredBy(current, folder, swept.value) : refusedBy(deps, current, folder, swept.error, tree.unlisted.has(folder.id));
+  const turns = turnsOf(inTurn(tree.swept, before), reach.ofMain === undefined ? undefined : state.mainFolders);
+  let current: Sweeping = { state, messages: [], refused: [], answered: false, isOtherRead: false, later: new Set() };
+  for (const turn of turns) {
+    const hasNoRest = turn.as === 'rest' && (!current.later.has(turn.folder.id) || sweep.streak.over() !== undefined);
+    if (hasNoRest) continue;
+    const swept = await sweepTurn(deps, current, turn, sweep);
+    if (!swept.ok) return swept;
+    current = swept.value;
   }
+  // The next run begins with those that were not asked for, or not read to their end.
+  const isPassed = (id: string): boolean => sweep.busy.has(id) || current.later.has(id);
+  const passed = turns.flatMap(({ folder: { id }, as }) => (as !== 'rest' && isPassed(id) ? [id] : []));
   return ok(sweptBy(current, stillWaiting(before, tree.swept, passed, tree.refused.length > 0)));
 };
 

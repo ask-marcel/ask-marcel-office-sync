@@ -16,6 +16,8 @@ export const LISTING_PART = 0.4;
 // With nothing in the queue, the folders can have more: else a long list is never read whole in one run.
 export const LISTING_ALONE_PART = 0.8;
 export const HEADERS_PART = 0.2;
+// The Inbox, and then Sent Items, may each take this much of what the folders have. The others always have the other half.
+export const MAIN_FOLDER_SHARE = 0.25;
 
 export type RunTime = {
   // The time of a source that can end by itself between two threads. Undefined when the run has no limit.

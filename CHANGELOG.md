@@ -39,6 +39,8 @@ change nothing by hand.
   one week, and with a new version of the library. A post of a team is treated in the same way, and its plain text has the replies too.
 - `--time-limit <minutes>` for `update`.
 - Each run writes at least one conversation while something waits, however long the look into the folders takes.
+- An `update` with a time limit reads the Inbox and Sent Items before all other folders. With hundreds of slow folders, new mail there no
+  longer waits for a later run.
 - The list of a mailbox keeps its place too. When the time is over in the middle of a folder, or among many new conversations, the next run goes
   on from there. Before, a run that was stopped there began the whole list again.
 
