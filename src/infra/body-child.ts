@@ -38,7 +38,9 @@ const convert = async (line: string, exchange: Exchange, registry: Readonly<Part
   }
 };
 
-export const answerBodies = async (exchange: Exchange, registry = commands as Readonly<Partial<Record<string, { readonly execute: Run }>>>): Promise<void> => {
+type Registry = Readonly<Partial<Record<string, { readonly execute: Run }>>>;
+
+export const answerBodies = async (exchange: Exchange, registry = commands as Registry): Promise<void> => {
   exchange.say(JSON.stringify({ ready: true }));
   for (let line = await exchange.next(); line !== undefined; line = await exchange.next()) {
     exchange.say(JSON.stringify({ done: await convert(line, exchange, registry) }));
@@ -47,7 +49,7 @@ export const answerBodies = async (exchange: Exchange, registry = commands as Re
 
 // The whole program. A package that holds this tool in one file has no `body-child.ts` to start: it starts itself with a word of its own,
 // and calls this (see `bodyProgram` in `convert-body.ts`).
-export const runBodyChild = async (): Promise<never> => {
+export const runBodyChild = async (registry?: Registry): Promise<never> => {
   const watch = watchParent();
   const lines = linesOf(Bun.stdin.stream());
   const next = async (): Promise<string | undefined> => {
@@ -55,13 +57,11 @@ export const runBodyChild = async (): Promise<never> => {
     return line.done === true ? undefined : line.value;
   };
   const out = Bun.stdout.writer();
-  await answerBodies({
-    say: (line) => {
-      out.write(`${line}\n`);
-      void out.flush();
-    },
-    next,
-  });
+  const say = (line: string): void => {
+    out.write(`${line}\n`);
+    void out.flush();
+  };
+  await answerBodies({ say, next }, registry);
   watch.terminate();
   return process.exit(0);
 };
