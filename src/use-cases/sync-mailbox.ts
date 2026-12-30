@@ -555,7 +555,8 @@ type SweepWork = {
 const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, work: SweepWork): Promise<Result<Searched, StepError>> => {
   const { before, folders, statePath, resumes, opened, searched } = work;
   deps.progress.start(folders.swept.length, SWEEPING);
-  const part = resumes ? LISTING_PART : LISTING_ALONE_PART;
+  // A conversation whose thread is not known yet waits too, though the queue is empty: it needs time for its headers.
+  const part = resumes || before.unresolved !== undefined ? LISTING_PART : LISTING_ALONE_PART;
   const { since, time } = input;
   const reach: Reach = time === undefined ? { since } : { since, isOver: time.partOf(part), ofMain: () => time.partOf(part * MAIN_FOLDER_SHARE) };
   const swept = await sweepFolders(deps, searched.state, folders, reach);

@@ -25,6 +25,8 @@ type World = {
   readonly page: number;
   readonly headers?: number;
   readonly mails?: number;
+  // How many seconds the names of the folders take, before the first of them is read.
+  readonly names?: number;
 };
 
 type Ran = { readonly minutes: number; readonly asked: ReadonlyArray<string>; readonly state: MailboxState; readonly failed: ReadonlyArray<string>; readonly isComplete: boolean };
@@ -37,7 +39,7 @@ const stateOn = (disk: KeptDisk): MailboxState => {
   return parsed.value;
 };
 
-const runOnce = async ({ disk, pages, page: seconds, headers = 0, mails = 1 }: World): Promise<Ran> => {
+const runOnce = async ({ disk, pages, page: seconds, headers = 0, mails = 1, names = 0 }: World): Promise<Ran> => {
   const clock = createRunClock();
   const asked: string[] = [];
   // A cursor is the folder and the page after it: `a:2` gives page 2 of a, and `a:end` nothing new.
@@ -54,6 +56,10 @@ const runOnce = async ({ disk, pages, page: seconds, headers = 0, mails = 1 }: W
   const sync = createSyncMailbox({
     reader: {
       ...fake,
+      listFolders: async () => {
+        clock.pass(names);
+        return fake.listFolders();
+      },
       folderDelta: async (folder) => answer(folder, '1'),
       deltaFrom: async (cursor) => {
         const [folder = '', at = ''] = cursor.split(':');
@@ -146,4 +152,15 @@ it('the search for lost mail leaves time for the new mail, and goes on in the ne
   const second = await runOnce(world);
 
   expect(second.asked.slice(0, 2)).toStrictEqual(['inbox:3', 'inbox:4']);
+});
+
+it('slow folders with new mail in each run leave time for the conversations that wait, so all come in', async () => {
+  // 40 folders of 20 seconds each take longer than the folders may in one run, and each has four new conversations. With the names of the
+  // folders, they would take all the time of mail.
+  const pages = Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`f${String(at)}`, 1]));
+  const world = { disk: createKeptDisk(), pages, page: 20, mails: 4, headers: 5, names: 150 };
+  let last = await runOnce(world);
+  for (let run = 0; run < 11; run += 1) last = await runOnce(world);
+
+  expect([Object.keys(last.state.unresolved ?? {}).length, Object.keys(last.state.threads).length]).toStrictEqual([0, 160]);
 });
