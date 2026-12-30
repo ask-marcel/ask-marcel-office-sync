@@ -2,6 +2,7 @@ import { runTime } from './change-row.ts';
 import { readableReason, saysNoAccess } from './report.ts';
 import type { ReportEntry, ReportNotes } from './report.ts';
 import type { SourceKind } from './sync-state.ts';
+import { waitsOf } from './waiting-reason.ts';
 
 // What a run could not get, one line for each item, for programs to read. A field added here goes in
 // `docs/problems-file.md` in the same change.
@@ -52,6 +53,8 @@ const lineOf = (run: string, source: ProblemSource, list: ProblemList, entry: Re
     chat_id: entry.chatId,
     team_id: entry.teamId,
     channel_id: entry.channelId,
+    // An item that failed at nothing: the next run goes on with it.
+    ...(list === 'failed' ? waitsOf(entry) : undefined),
   });
 
 // The lines of the problem file, in the order the sources ran. Equal lines go in one time, as the
