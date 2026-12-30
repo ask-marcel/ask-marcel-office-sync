@@ -215,7 +215,8 @@ describe('a wired update with a limit', () => {
     const ran = await update({ now: 12 }, 24);
 
     expect(ran.ok).toBe(true);
-    expect(ran.pending).toBe(2);
+    // One conversation is taken up in each run, also then.
+    expect(ran.pending).toBe(1);
     expect(ran.shown).toContain('start: 2026-07-23T14:00:00Z calendar');
     expect(ran.shown).toContain('Calendar: 0 converted');
   });

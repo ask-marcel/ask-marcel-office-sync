@@ -115,7 +115,7 @@ it('a slow thread with no try owed keeps its turn, since the date alone would ha
 it('the threads after the end of the time wait for the next run, which takes them whatever their dates', async () => {
   let done = 0;
   const listing = [threadAt('c', 20), threadAt('b', 19), threadAt('a', 18)];
-  const time = { isOver: () => done >= 1, ofThread: () => () => false };
+  const time = { isOver: () => done >= 1, partOf: () => () => false, ofThread: () => () => false };
   const outcome = (id: string): RenderThreadOutcome => {
     done += 1;
     return written(id, 25);
@@ -138,7 +138,7 @@ it('a thread gets its own time from the run', async () => {
   let given: RenderThreadInput['isOver'];
   await run({
     listing: [threadAt('a', 18)],
-    time: { isOver: () => false, ofThread: () => mine },
+    time: { isOver: () => false, partOf: () => () => false, ofThread: () => mine },
     outcome: (id, input) => {
       given = input.isOver;
       return written(id);
@@ -210,3 +210,10 @@ it('a run that is killed in a thread of 275 posts keeps each post that it read, 
   expect(new Set(runs.flatMap(({ read }) => read)).size).toBe(275);
   expect(runs.flatMap(({ read }) => read)).toHaveLength(275);
 }, 20_000);
+
+it('one thread of a group is written in each run, also when its list took all the time', async () => {
+  const time = { isOver: () => true, partOf: () => () => true, ofThread: () => () => false };
+  const ran = await run({ listing: [threadAt('a', 18), threadAt('b', 19)], time });
+
+  expect(ran.order).toStrictEqual(['b']);
+});
