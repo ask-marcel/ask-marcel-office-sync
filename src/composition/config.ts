@@ -18,6 +18,8 @@ export type Config = {
   readonly convertTimeoutSeconds: number;
   // How long the library lets one download take, when the environment names it.
   readonly downloadTimeoutMs?: number;
+  // When the run ends by itself, counted from the start of the program. Absent, it goes on to its end.
+  readonly timeLimitMs?: number;
 };
 
 export type ConfigInput = {
@@ -40,6 +42,7 @@ export type ConfigInput = {
   readonly storedTimezone?: string;
   readonly machineTimezone: string;
   readonly convertTimeoutSeconds?: number;
+  readonly timeLimitMinutes?: number;
 };
 
 // How long one file may take to convert when the run named no limit: long enough for a workbook of
@@ -97,6 +100,7 @@ export const readConfig = (input: ConfigInput): Config => {
     interactive: input.interactive,
     timezone: input.timezone === '' ? (input.storedTimezone ?? input.machineTimezone) : input.timezone,
     convertTimeoutSeconds: input.convertTimeoutSeconds ?? CONVERT_TIMEOUT_SECONDS,
+    ...(input.timeLimitMinutes === undefined ? {} : { timeLimitMs: input.timeLimitMinutes * 60_000 }),
     downloadTimeoutMs: Number(input.env['ASKMARCEL_BINARY_TIMEOUT_MS'] ?? 0) || undefined,
   };
 };

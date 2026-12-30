@@ -1,8 +1,12 @@
 import { tmpdir } from 'node:os';
 import { commands, createLocalFileReader, createReadClient } from '@ask-marcel/office-read';
+import { version as LIBRARY_VERSION } from '@ask-marcel/office-read/package.json';
 import { commands as writeCommands, createWriteClient } from '@ask-marcel/office-write';
 import type { SiteRef } from '../domain/site-state.ts';
 import { createSystemClock } from '../infra/clock-system.ts';
+import type { BodyConversion } from '../infra/convert-body.ts';
+import { createBodyConversion, startBodyChild } from '../infra/convert-body.ts';
+import { printNotice } from '../infra/output.ts';
 import type { ConvertBytes, MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
 import type { MarcelCall } from '../infra/drive-reader-marcel.ts';
 import { createDriveReaderFromApi, createMarcelCall } from '../infra/drive-reader-marcel.ts';
@@ -134,6 +138,7 @@ import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
 import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
 import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
+import { createRunTime } from '../use-cases/run-time.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { createRenewStates, withRenewed } from '../use-cases/renew-states.ts';
@@ -211,6 +216,8 @@ export type DepOverrides = {
   readonly beforeWrite?: () => Promise<void>;
   // The clock in milliseconds that says how long a save of a record took. A test gives one on which each save is slow.
   readonly saveClock?: () => number;
+  // Milliseconds since the program started, which the time of the run is counted in.
+  readonly runClock?: () => number;
 };
 
 // Adds a line on the disk of a test that has no other way for it.
@@ -228,13 +235,41 @@ const withChildConversion = (registry: Readonly<Partial<Record<string, MarcelCom
   return local === undefined ? registry : { ...registry, 'convert-local-file-to-markdown': { ...local, executeLocal: async (_fs, params) => child.path(params) } };
 };
 
+// What gives the text of a mail, a post of a group and a post of a team: each converts HTML that anybody can have written.
+const BODY_COMMANDS = ['convert-mail-to-markdown', 'convert-group-post-to-markdown', 'convert-team-channel-message-to-markdown'];
+
+// How long one message can take, on a slow computer too: any that ends does it in less than a few seconds.
+const BODY_LIMIT_SECONDS = 60;
+// A run with a short limit gives a message a tenth of it at most.
+const PART_OF_RUN = 0.1;
+
+type BodyLimits = Pick<Config, 'convertTimeoutSeconds' | 'timeLimitMs'>;
+
+export const bodyLimitMs = ({ convertTimeoutSeconds, timeLimitMs = Number.POSITIVE_INFINITY }: BodyLimits): number =>
+  Math.min(BODY_LIMIT_SECONDS * 1000, convertTimeoutSeconds * 1000, timeLimitMs * PART_OF_RUN);
+
+// Each place is one program. Two let the other messages go on beside a slow one.
+const BODY_PLACES = 2;
+
+const NO_BODY_PROGRAM =
+  'warning: the program that converts messages does not start, so this installation of ask-marcel-office-sync is not whole. Messages are converted without it, and very large ones get only their plain text. Install it again.';
+
+export const withStoppableBodies = (registry: Readonly<Partial<Record<string, MarcelCommand>>>, { stoppable }: BodyConversion): Readonly<Partial<Record<string, MarcelCommand>>> =>
+  Object.fromEntries(Object.entries(registry).map(([name, command]) => [name, command !== undefined && BODY_COMMANDS.includes(name) ? stoppable(name, command) : command]));
+
 // The token comes from the sign-in of `ask-marcel-office-auth login`, through its token helper.
 // `interactive: false` keeps a lapsed sign-in from opening a browser when no person is at the
 // computer: the helper stops in 90 seconds at most, and the call fails with an auth error the run
 // reports, which is what a scheduled `update` needs.
-const realApi = (child: ChildConversion, logger: Logger, interactive: boolean): MarcelApi => {
+const realApi = (child: ChildConversion, logger: Logger, { interactive, convertTimeoutSeconds, timeLimitMs }: BodyLimits & Pick<Config, 'interactive'>): MarcelApi => {
   const status = createStderrStatus();
-  const read = withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child);
+  const timeoutMs = bodyLimitMs({ convertTimeoutSeconds, timeLimitMs });
+  const missing = (): void => {
+    logger.warn('installation.no-body-program');
+    printNotice(NO_BODY_PROGRAM);
+  };
+  const bodies = createBodyConversion({ start: startBodyChild, timeoutMs, places: BODY_PLACES, told: (facts) => logger.warn('message.plain-text', facts), missing });
+  const read = withStoppableBodies(withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child), bodies);
   const registry = withPdfRenders(read, writeCommands as Readonly<Partial<Record<string, MarcelCommand>>>, createWriteClient({ interactive }));
   return { graph: createReadClient({ interactive }), fs: createLocalFileReader(), commands: registry, notify: status, warn: logger.warn, convertBytes: child.bytes };
 };
@@ -252,8 +287,8 @@ const realWaits = (prompt: Prompt, progress: RunProgress, clock: Clock, config: 
     say: {
       wait: (kind, ms) => show(renderSourceWait(clock.nowIso(), kind, ms)),
       refused: (kind, ms) => show(renderWaitRefused(clock.nowIso(), kind, ms)),
-      alive: (kind) => show(renderSourceAlive(clock.nowIso(), kind, progress.counted().done, progress.counted().total)),
-      stop: (kind) => show(renderSourceStop(clock.nowIso(), kind)),
+      alive: (kind) => show(renderSourceAlive(clock.nowIso(), kind, progress.counted().done, progress.counted().total, progress.place())),
+      stop: (kind, isTime) => show(renderSourceStop(clock.nowIso(), kind, isTime === true ? progress.place() : undefined)),
     },
   });
 };
@@ -480,7 +515,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = withCount(given(overrides.progress, () => createStderrProgress()));
-  const graph = given(overrides.api, () => realApi(child, logger, config.interactive));
+  const graph = given(overrides.api, () => realApi(child, logger, config));
   const waits = realWaits(prompt, progress, clock, config, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
   // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
   const refusals = createRunRefusals();
@@ -521,7 +556,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // expression as never executed, so splitting it reads as coverage lost. See the comment further
   // down and the journal entry for the same trap in `progress-bar.ts`.
   const mailboxRoot = `${config.kbRoot}/Mailbox`;
+  // Lets go of what was kept of a slow conversation.
+  const forget = removableWithinKb(runFolders.removeFolder, config.kbRoot);
+  const slowMail = { library: LIBRARY_VERSION, forget: async (path: string) => waits.onDisk(async () => forget(path)) };
   const renderThread = createRenderThread({
+    ...slowMail,
     reader: mail,
     drive: reader,
     files,
@@ -540,6 +579,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // its own that holds no state, so no later update reads it as a synced mailbox.
   const pickedRoot = `${config.kbRoot}/${PICKED_MAILBOX}`;
   const renderPicked = createRenderThread({
+    ...slowMail,
     reader: mail,
     drive: reader,
     files,
@@ -556,7 +596,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   const fetchOne = createGetOne({
     getFile: createGetFile({ drive: reader, convertFile, kbRoot: config.kbRoot, pathBudget }),
-    getMail: createGetMail({ reader: mail, renderThread: renderPicked, mailboxRoot: pickedRoot }),
+    getMail: createGetMail({ ...slowMail, reader: mail, renderThread: renderPicked, mailboxRoot: pickedRoot }),
     // A file of the disk is read with no Graph call, so this get needs no sign-in.
     getLocal: createGetLocal({
       local: createBunLocalFiles(),
@@ -566,8 +606,14 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   // What asks again, on two later days, for a linked file that the source refused.
   const refusedLinks = { lastTries, probe: reader, files, clock, logger, answers: new Map() };
+  // One time for all the sources of a run.
+  const time = createRunTime(
+    given(overrides.runClock, () => () => performance.now()),
+    config.timeLimitMs
+  );
   const syncMailbox = lastTries.fromZero(
     createSyncMailbox({
+      ...slowMail,
       saveState,
       lastTries,
       reader: mail,
@@ -598,6 +644,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   const renderGroupThreadFor = (root: string, name: string): ReturnType<typeof createRenderThread> =>
     createRenderThread({
+      ...slowMail,
       reader: group,
       drive: reader,
       files,
@@ -614,6 +661,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     });
   const syncGroup = lastTries.fromZero(
     createSyncGroup({
+      ...slowMail,
       saveState,
       lastTries,
       reader: group,
@@ -780,6 +828,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const watched = createWatchSources({
     waits,
     states,
+    time,
+    place: progress.place,
     started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)),
     ended: async (isWhole) => {
       unnamed.sourceDone(isWhole);
@@ -805,7 +855,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         { kind: 'mailbox' },
         watched(
           'mailbox',
-          afterPasses('mailbox', () => mailStatePath(config.kbRoot), syncMailbox)
+          afterPasses(
+            'mailbox',
+            () => mailStatePath(config.kbRoot),
+            async (input) => syncMailbox({ ...input, time: time.of('mailbox') })
+          )
         )
       )
     ),
@@ -817,7 +871,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
           'group',
           place(
             { sourceOf: ({ group: { id, name } }) => ({ kind: 'group', id, name }), into: (input, folder) => ({ ...input, group: { ...input.group, folder } }) },
-            afterPasses('group', (input: SyncGroupInput) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
+            afterPasses(
+              'group',
+              (input: SyncGroupInput) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`,
+              async (input) => syncGroup({ ...input, time: time.of('group') })
+            )
           )
         )
       )
