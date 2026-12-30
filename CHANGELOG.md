@@ -10,9 +10,29 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+One very large conversation no longer keeps new mail out of the copy, and an `update` that nobody watches ends by itself.
+
+The fault: a conversation of hundreds of automatic mails, each with thousands of tables and pictures, took longer than the time that a
+scheduled update has. Each run started it again, and read no new mail, no calendar and no chats. Versions 0.8.0 and older have it. The first
+run after this update brings the new mail, the calendar and the chats, and goes on with the large conversation by itself. Delete and
+change nothing by hand.
+
 ### Changes for callers
 
-None.
+- **An `update` that does not run in a terminal ends after 24 minutes.** What is left waits for the next run: the exit code is then 3, and
+  `kb/_sync-report.md` names what waits. When your program gives it more time or less, use `--time-limit <minutes>`; `0` is no limit, as before.
+  When your program stops an update after less than 30 minutes, give a limit that is 6 minutes shorter than that.
+- The lines `still:` can have more after the count: `mailbox 3/40, reading message 37 of 275`. A line `stop:` can say `its time in this run was
+  over`. Neither holds a name.
+- A file of a conversation whose time was over is in the list of failures with `the time of its conversation in this run was over`. It is no try.
+- `kb/Mailbox/.unfinished/` and the same folder in a group inbox are new. They hold what was read of a slow conversation. Do not read them.
+- A run that goes on with a queue of an earlier run now reads the folders of the mailbox too.
+
+### New
+
+- A message that takes longer than one minute to convert gets its plain text in the note, with a line that says so. It is tried again after
+  one week, and with a new version of the library.
+- `--time-limit <minutes>` for `update`.
 
 ## 0.8.0 (2026-12-30)
 

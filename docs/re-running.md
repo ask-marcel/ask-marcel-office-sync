@@ -90,7 +90,8 @@ The line waits while the source is not read completely, or has nothing to save. 
 - Microsoft refuses a part of the source, or an item of it waits for a next try;
 - a list ends before its end, also the list of chats when the run does not name that again;
 - the list of the threads of a group, or the lists of the members of all teams, name nothing;
-- the run of the mailbox only finishes the work of a run that was stopped. The run after it reads the folders again;
+- a conversation of the mailbox or of a group inbox still waits for its turn, because the time of the run was over;
+- the run of the mailbox went on with the work of a run that was stopped. The run after it finds no such work;
 - a run of the chats or of a group inbox finds nothing new.
 
 A run that is stopped can also have moved an old note to `_archive/`, to make room for the next one. When the item is then again

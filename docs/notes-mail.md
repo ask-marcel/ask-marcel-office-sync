@@ -10,6 +10,7 @@ kb/
     .sync-state.json                what every conversation produced
     _sync-report.md                 what did not make it in, and why
     _index.md                       every thread, the newest message first
+    .unfinished/                    what was read of a conversation that takes long (see A conversation that takes too long)
     _inline/                        pictures pasted into messages, stored once for the mailbox
                                     and named by content, since one signature logo rides on
                                     every message its sender ever wrote
@@ -388,6 +389,27 @@ the pages of a scanned PDF, or the pictures of a Word or Excel file. ask-marcel-
 got, and names the file as failed. The card says above its text what is missing, in a line that starts with
 "Not all of it was read:". The next runs ask for the file again, as for a file that did not arrive. A card that
 has the whole text already stays as it is.
+
+### A conversation that takes too long
+
+Some programs send mails with thousands of pictures and tables, and hundreds of them can be in one conversation. Such a conversation does not
+hold the rest of the mailbox. A group inbox does the same with its posts.
+
+- **New mail comes first.** Each run reads the folders, also when conversations of an earlier run still wait. A conversation that was slow
+  before comes after all the others.
+- **The run goes on where it was.** From 20 seconds of reading on, each message is kept on the disk as soon as it is read, in
+  `kb/Mailbox/.unfinished/`. A run that is stopped at any moment loses less than half a minute of this reading.
+- **The files come after the messages.** When the time is over among the attachments and the linked documents, the note is written with those
+  that are there. The next runs fetch only the others. `kb/_sync-report.md` names each one that waits.
+- **One message gets one minute** for its conversion to Markdown. A message that takes longer gets its plain text in the note, without tables,
+  links and pictures. This line is above it: `This message is not converted in full: ` with the reason. The other messages like it in the same
+  run get their plain text at once. `kb/_sync-report.md` names the note and how many messages have only plain text.
+- **A message is never written empty** because of a failed conversion. When the program that converts does not start, the run says so one time,
+  and converts the messages by itself. A message that is then too large for that gets its plain text.
+- **It is tried again** after one week, and at once with a new version of the library that converts.
+
+The files in `.unfinished/` stay for a conversation that was slow one time. Without them, each new mail in it would have all the others read
+again. They go when the conversation leaves the copy. You can delete the folder at any time.
 
 A first mailbox run is slow: Outlook hands back a folder a hundred messages at a time, and only
 because every page asks for it again, since the size is honoured only on the request that carries
