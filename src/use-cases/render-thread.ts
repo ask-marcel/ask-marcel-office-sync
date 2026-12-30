@@ -9,7 +9,7 @@ import { FILE_WAITS_MESSAGE, inKeyOrder } from '../domain/mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { renderFrontMatter } from '../domain/front-matter.ts';
 import type { Result } from '../domain/result.ts';
-import { isBusy, isBusyKind } from '../domain/retry-policy.ts';
+import { dayOfRun, isBusy, isBusyKind } from '../domain/retry-policy.ts';
 import { err, ok } from '../domain/result.ts';
 import { participantsOf, renderThread, threadTitle } from '../domain/thread.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
@@ -24,13 +24,15 @@ import type { ReportEntry } from '../domain/report.ts';
 import type { AttachmentOutcome, ConvertAttachment, ConvertAttachmentInput } from './convert-attachment.ts';
 import { ATTACHMENTS_FOLDER, attachmentsOf } from './thread-files.ts';
 import type { AttachmentTally, MessageFile, PicturesOfRun } from './thread-files.ts';
+import { readMessages } from './read-messages.ts';
+import type { SimpleMessage } from './read-messages.ts';
 import { rewriteBodies, writeCards } from './thread-documents.ts';
 import type { ConvertFile, ConvertFileInput, ConvertOutcome } from './convert-file.ts';
 import { linkedFiles, writeLinkCards } from './thread-links.ts';
 import type { AttachedCopy, LinkedTally } from './thread-links.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, RemoveFolder } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { MailReaderError, ThreadReader } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
@@ -54,6 +56,9 @@ export type RenderThreadDeps = {
   readonly progress: Progress;
   // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
+  // See `read-messages.ts`: what takes away kept messages, and the version of the library.
+  readonly forget?: RemoveFolder;
+  readonly library?: string;
   // The knowledge base, whose `_archive/` takes a linked document that a version nobody can read replaces.
   readonly kbRoot?: string;
 };
@@ -115,7 +120,11 @@ export type RenderedThread = {
   readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
-export type RenderThreadOutcome = { readonly kind: 'rendered'; readonly thread: RenderedThread } | { readonly kind: 'empty' };
+export type RenderThreadOutcome =
+  | { readonly kind: 'rendered'; readonly thread: RenderedThread }
+  | { readonly kind: 'empty' }
+  // Its time in this run was over (`isOver`). Nothing is written, and what was read is kept for the next run.
+  | { readonly kind: 'unfinished'; readonly read: number; readonly total: number };
 
 export type RenderThread = (input: RenderThreadInput) => Promise<Result<RenderThreadOutcome, MailReaderError>>;
 
@@ -125,16 +134,6 @@ export const busyThread = (rendered: Result<RenderThreadOutcome, MailReaderError
   if (rendered.value.kind !== 'rendered') return false;
   const { filesFailed, listBusy } = rendered.value.thread;
   return listBusy === true || filesFailed.some((file) => isBusy(file.reason));
-};
-
-const bodiesOf = async (deps: RenderThreadDeps, messages: ReadonlyArray<MailMessage>): Promise<Result<ReadonlyArray<ThreadPart>, MailReaderError>> => {
-  const parts: ThreadPart[] = [];
-  for (const message of messages) {
-    const body = await deps.reader.messageMarkdown(message.id);
-    if (!body.ok) return err(body.error);
-    parts.push({ message, body: typeof body.value === 'string' ? body.value : body.value.text });
-  }
-  return ok(parts);
 };
 
 // The conversation a thread is rooted in, named the same way wherever it is named. A merged thread
@@ -208,10 +207,27 @@ export const createRenderThread = (deps: RenderThreadDeps): RenderThread => {
     // same thing in two ways and neither way could be wrong on its own. `first` stands in for the
     // case the compiler insists on and nothing can reach.
     const last = alive[alive.length - 1] ?? first;
-    const parts = await bodiesOf(deps, alive);
-    if (!parts.ok) return parts;
-    return writeThread({ ...deps, pictures }, input, parts.value, first, last);
+    const read = await readMessages(deps, input, alive);
+    if (!read.ok) return read;
+    if (read.value.kind === 'unfinished') return ok(read.value);
+    const { parts, reader, simple } = read.value;
+    const written = await writeThread({ ...deps, reader, pictures }, input, parts, first, last);
+    return written.ok && simple.length > 0 ? ok(withSimple(deps, written.value, simple, parts.length)) : written;
   };
+};
+
+const SHOWN_DAY = 10;
+
+// The note has the plain text of these messages, and says so in each. The run names them too: by the note and the day of the first
+// one, since there can be hundreds in one conversation. The record keeps when they were tried, and with which library.
+const withSimple = (deps: RenderThreadDeps, outcome: RenderThreadOutcome, simple: ReadonlyArray<SimpleMessage>, total: number): RenderThreadOutcome => {
+  if (outcome.kind !== 'rendered') return outcome;
+  const { thread } = outcome;
+  const [first] = simple;
+  const item = `${simple.length} of ${total} messages, the first of ${first?.message.received.slice(0, SHOWN_DAY)}`;
+  const entry = { path: `${thread.record.file}: ${item}`, reason: `only the plain text is kept: ${first?.why}. It is tried again after a week`, place: thread.record.file, item };
+  const mark = { count: simple.length, day: dayOfRun(deps.clock.nowIso()), library: deps.library ?? '' };
+  return { ...outcome, thread: { ...thread, record: { ...thread.record, simple: mark }, filesSkipped: [...thread.filesSkipped, entry] } };
 };
 
 // Every conversation the thread was assembled from, read in turn and written as one document. Graph

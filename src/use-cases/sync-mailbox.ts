@@ -34,6 +34,7 @@ import {
   threadsHolding,
   threadsInFolders,
   threadsOfOlderForm,
+  threadsToConvertAgain,
   withAttachment,
   withConversation,
   withFolderCursor,
@@ -41,6 +42,7 @@ import {
   withPending,
   failedThread,
   outOfTries,
+  filesWait,
   owedFile,
   spentFiles,
   threadsLeft,
@@ -65,7 +67,12 @@ import { err, ok } from '../domain/result.ts';
 import { withComplete } from './complete-run.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState, SavesState } from './paced-states.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, RemoveFolder } from './ports/files.ts';
+import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
+import { isDueAgain, unfinishedReason } from './read-messages.ts';
+import { waitingNotes } from './run-time.ts';
+import type { SourceTime } from './run-time.ts';
+import { inQueueOrder } from '../domain/mail-queue.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
@@ -132,9 +139,14 @@ export type SyncMailboxDeps = {
   readonly refusedLinks?: RefusedLinksDeps;
   // Which notes a one-time repair writes again, and which texts of them are safe. Absent, none.
   readonly repairs?: Repairs;
+  // What takes away what was kept of a slow conversation (`kept-messages.ts`), and the version of the library.
+  readonly forget?: RemoveFolder;
+  readonly library?: string;
 };
 
 export type SyncMailboxInput = RunFiles & {
+  // The time this source has. Absent, it goes on to its end.
+  readonly time?: SourceTime;
   readonly maxBytes: number;
   readonly dryRun: boolean;
   // How many conversations to render at once. Attachments are stored under a name fixed by their
@@ -439,6 +451,27 @@ const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, fou
   return [...dirty.filter((conversation) => !taken.has(conversation.id)), ...merged];
 };
 
+// Searches for lost mail before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
+// follows asks for it. The day it read from is kept with it: a later run that reaches further back then reads each folder again,
+// also when this run stops before its end. A run that goes on with a queue leaves the search to the one after it.
+type BeforeSweep = { readonly reached: MailboxState; readonly folders: FolderTree; readonly statePath: string; readonly resumes: boolean };
+
+const searchedBefore = async (deps: SyncMailboxDeps, input: SyncMailboxInput, { reached, folders, statePath, resumes }: BeforeSweep): Promise<Result<Searched, StepError>> => {
+  if (input.dryRun || resumes) return ok({ state: reached, refused: [] });
+  const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps, statePath, { ...kept, since: input.since }, false);
+  const asked = { folders: folders.swept, unlisted: folders.unlisted, listed: folders.refused.length === 0, since: input.since, save: saveSearch };
+  return searchLostMail(deps, asked, reached);
+};
+
+// What no message of the sweep says. A folder renamed at the source changes the line under every message in it, and no delta says
+// so: renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form this one
+// writes, and a message with only its plain text is tried again after a week.
+const threadsToWriteAgain = (deps: SyncMailboxDeps, before: MailboxState, now: MailboxState): ReadonlyArray<string> => [
+  ...threadsInFolders(now, renamedFolders(folderNames(before), folderNames(now))),
+  ...threadsOfOlderForm(now),
+  ...threadsToConvertAgain(now.threads, (mark) => isDueAgain(mark, deps.clock.nowIso(), deps.library ?? '')),
+];
+
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
 // have seen everything up to here", so storing one before its messages are queued would lose them
 // for good. A sweep stopped halfway therefore costs a full re-sweep, which is the safe direction.
@@ -449,57 +482,69 @@ const queueWork = async (
   statePath: string,
   opened: ReadonlyArray<string>
 ): Promise<Result<Searched, StepError>> => {
-  if (state.pending.length > 0) {
-    deps.logger.info('mail.resuming', { pending: state.pending.length });
-    return ok({ state: withPending(state, [...new Set([...state.pending, ...opened])]), refused: [] });
-  }
-  const folders = await folderTree(deps, state);
-  if (!folders.ok) return refusedStep('listFolders', folders.error);
-  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value);
-  const reached = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
-  // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
-  // follows asks for it. The day it read from is kept with it: a later run that reaches further back then
-  // reads each folder again, also when this run stops before its end.
-  const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps, statePath, { ...kept, since: input.since }, false);
-  const searched = input.dryRun
-    ? ok<Searched>({ state: reached, refused: [] })
-    : await searchLostMail(
-        deps,
-        {
-          folders: folders.value.swept,
-          unlisted: folders.value.unlisted,
-          listed: folders.value.refused.length === 0,
-          since: input.since,
-          save: saveSearch,
-        },
-        reached
-      );
+  // A queue that an earlier run left keeps no new mail from the copy: the folders are read all the same. That adds nothing to the
+  // counter, which is for the conversations of the queue.
+  const resumes = state.pending.length > 0;
+  if (resumes) deps.logger.info('mail.resuming', { pending: state.pending.length });
+  const sweeping = resumes ? { ...deps, progress: SILENT } : deps;
+  const folders = await folderTree(sweeping, state);
+  if (!folders.ok) return resumes && folders.error.kind !== 'auth' ? ok(onlyQueued(state, opened, folders.error)) : refusedStep('listFolders', folders.error);
+  const reached = withUnsweptFolders(sweptFrom(deps, await namesRead(deps, state, folders.value, resumes), input.since), folders.value.unswept, resumes);
+  const searched = await searchedBefore(deps, input, { reached, folders: folders.value, statePath, resumes });
   if (!searched.ok) return searched;
-  const named = searched.value.state;
-  deps.progress.start(folders.value.swept.length, SWEEPING);
-  const swept = await sweepFolders(deps, named, folders.value, input.since);
+  const work: SweepWork = { before: state, folders: folders.value, statePath, resumes, opened, searched: searched.value };
+  return sweepAndQueue(sweeping, input, work);
+};
+
+// While a queue goes on, the trash is not asked for: a run that does not know it gives no role.
+const namesRead = async (deps: SyncMailboxDeps, state: MailboxState, folders: FolderTree, resumes: boolean): Promise<MailboxState> => {
+  const owned = await ownAddressesRead(deps, state);
+  return resumes && state.wellKnown?.deletedItems === undefined ? owned : wellKnownRead(deps, owned, folders);
+};
+
+type SweepWork = {
+  readonly before: MailboxState;
+  readonly folders: FolderTree;
+  readonly statePath: string;
+  readonly resumes: boolean;
+  readonly opened: ReadonlyArray<string>;
+  readonly searched: Searched;
+};
+
+const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, work: SweepWork): Promise<Result<Searched, StepError>> => {
+  const { before, folders, statePath, resumes, opened, searched } = work;
+  deps.progress.start(folders.swept.length, SWEEPING);
+  const swept = await sweepFolders(deps, searched.state, folders, input.since);
   deps.progress.done();
   if (!swept.ok) return refusedStep('sweepFolder', swept.error);
-  const waiting = askFirstOf({ mail: swept.value.waiting, inside: folders.value.waiting });
-  if (swept.value.ended !== undefined) return endedSweep(deps, input, { ...named, askFirst: waiting.askFirst }, statePath, swept.value.ended);
-  // A folder renamed at the source changes the line under every message in it, and no delta says so:
-  // renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form
-  // this one writes, and no message says so either.
-  const renamed = threadsInFolders(swept.value.state, renamedFolders(folderNames(state), folderNames(swept.value.state)));
-  const older = threadsOfOlderForm(swept.value.state);
+  const { askFirst } = askFirstOf({ mail: swept.value.waiting, inside: folders.waiting });
+  if (swept.value.ended !== undefined) {
+    const kept = { ...searched.state, askFirst };
+    return resumes ? ok(onlyQueued(kept, opened, swept.value.ended)) : endedSweep(deps, input, kept, statePath, swept.value.ended);
+  }
   // A message deleted, or moved out of a folder, comes back as its id alone. Its thread is written
   // again from what the mailbox holds now: without it, or with it in the folder it moved to.
   const removed = threadsHolding(
     swept.value.state,
     swept.value.messages.filter((message) => message.isDeleted).map((message) => message.id)
   );
-  const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since, askFirst: waiting.askFirst }, statePath, {
+  const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since, askFirst }, statePath, {
     messages: swept.value.messages,
-    extra: [...renamed, ...older, ...opened],
+    extra: [...threadsToWriteAgain(deps, before, swept.value.state), ...opened],
     removed,
   });
-  return queued.ok ? ok({ ...searched.value, state: queued.value, isSwept: true, refused: [...folders.value.refused, ...searched.value.refused, ...swept.value.refused] }) : queued;
+  // A run that goes on with a queue left the search for lost mail to the next one, so it does not say that all was read.
+  return queued.ok ? ok({ ...searched, state: queued.value, isSwept: !resumes, refused: [...folders.refused, ...searched.refused, ...swept.value.refused] }) : queued;
 };
+
+// The folders refused, or none of them answered: what was queued before is written all the same, and the run says what it did not
+// read.
+const onlyQueued = (state: MailboxState, opened: ReadonlyArray<string>, error: MailReaderError): Searched => ({
+  state: withPending(state, [...new Set([...state.pending, ...opened])]),
+  refused: [{ path: MAILBOX_NAME, reason: `no folder was read, so new mail is missing, and the next run asks again: ${error.message}` }],
+});
+
+const SILENT: Progress = { start: () => undefined, begin: () => undefined, step: () => undefined, detail: () => undefined, done: () => undefined };
 
 // No folder answered. The folders that were not asked for are kept all the same, for the next run to begin with.
 const endedSweep = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, error: MailReaderError): Promise<Result<never, StepError>> => {
@@ -655,8 +700,13 @@ const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state
   const onceMore = found.removed.filter((threadId) => triedOut(threadId) && !swept.includes(threadId));
   const fresh = [...swept, ...onceMore];
   const titles = { ...recordedTitles(resolved, [...extra, ...onceMore]), ...titlesOf(resolved, dirty) };
-  const queued = withTitles(withPending(cleared(resolved, swept), [...fresh, ...retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso()))]), titles);
-  const saved = await save(deps, statePath, queued, input.dryRun);
+  const slow = await slowThreads(deps.files, mailboxRoot(deps.kbRoot));
+  const queue = { found: fresh, held: state.pending, failed: retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso())) };
+  const pending = inQueueOrder(queue, (threadId) => slow.has(threadId));
+  const queued = withTitles(withPending(cleared(resolved, swept), pending), titles);
+  // The folders said nothing, and the queue is on the disk already: the first conversation that ends saves the rest.
+  const isNothingNew = found.messages.length === 0 && pending.length === state.pending.length;
+  const saved = await save(deps, statePath, queued, input.dryRun || (state.pending.length > 0 && isNothingNew));
   return saved.ok ? ok(queued) : saved;
 };
 
@@ -724,15 +774,25 @@ type Rendered = {
   readonly changes?: ReadonlyArray<Change>;
   // Not asked for in this run: nothing changed, so nothing is saved for it.
   readonly left?: true;
+  // Still queued for the next run: where it was, or behind all the others when its own time was over.
+  readonly stays?: 'here' | 'last';
   // Set when the thread was written: the linked files the source refused.
   readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
 
+const OUT_OF_TIME: Rendered = { ...NOT_ASKED, stays: 'here' };
+
+const unfinished = (deps: SyncMailboxDeps, name: string, { read, total }: { readonly read: number; readonly total: number }): Rendered => {
+  deps.logger.warn('thread.unfinished', { read, total });
+  return { apply: (carried) => carried, counted: { failed: 1 }, notes: { failed: [{ path: name, reason: unfinishedReason(read, total) }] }, stays: 'last' };
+};
+
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
 // so a whole window's results fold onto the state in order, after the parallel renders.
 const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, threadId: string, shown: string, onDisk: FoldersOnDisk): Promise<Rendered> => {
+  if (input.time?.isOver() === true) return OUT_OF_TIME;
   const held = conversationsInThread(state, threadId);
   const first = held[0];
   // A queue naming a thread no conversation points at has nothing to render. It is reachable: the
@@ -753,6 +813,8 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
       linked: state.linked,
       attachments: state.attachments,
       folders: folderNames(state),
+      isOver: input.time?.ofThread(),
+      goesOn: filesWait(state.retry[threadId]),
     });
   const rendered = await tried(deps.lastTries, outOfTries(state.retry[threadId]), render, busyThread);
   if (rendered === undefined) return NOT_ASKED;
@@ -765,6 +827,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     return { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, threadId);
+  if (rendered.value.kind === 'unfinished') return unfinished(deps, reportedAs(state.titles, threadId), rendered.value);
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
   const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) =>
@@ -898,6 +961,12 @@ const abandonedNotes = (notes: RunNotes, before: MailboxState, finished: Mailbox
   return withGaveUp({ ...notes, givenUp: [...notes.givenUp, ...abandoned.map(named)] }, [...notes.givenUp, ...gaveUp]);
 };
 
+// The queue after a thread: without it when it ended.
+const queueAfter = (pending: ReadonlyArray<string>, threadId: string, stays: Rendered['stays']): ReadonlyArray<string> => {
+  if (stays === 'here') return pending;
+  return stays === 'last' ? [...withoutFirst(pending, threadId), threadId] : withoutFirst(pending, threadId);
+};
+
 // The queue without the thread that ended: its first entry only, since a thread queued twice is
 // written twice.
 const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): ReadonlyArray<string> => {
@@ -927,6 +996,7 @@ const drainQueue = async (
   let summary: RunSummary = { ...EMPTY, failed: refused.length };
   let notes: RunNotes = { ...NO_NOTES, failed: refused };
   let unsaved: Result<never, StepError> | undefined;
+  let waiting = 0;
   // The queue is saved already, and the run can stop before its first thread ends.
   const opened = await recordAll(input, [], { kind: KIND, source: MAILBOX_NAME, notes });
   if (!opened.ok) return opened;
@@ -947,7 +1017,7 @@ const drainQueue = async (
     async (threadId, done) => {
       // The row first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
-      const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
+      const advanced = keptTitles(withPending(done.apply(current), queueAfter(current.pending, threadId, done.stays)));
       const reported = abandonedNotes(noted(notes, [done]), state, advanced);
       const recorded = await recordAll(input, done.changes ?? [], { kind: KIND, source: MAILBOX_NAME, notes: reported });
       if (!recorded.ok) {
@@ -960,6 +1030,7 @@ const drainQueue = async (
         return false;
       }
       current = advanced;
+      if (done.stays === 'here') waiting += 1;
       if (done.refusedLinks !== undefined) await refusedLinks.note(threadId, done.refusedLinks);
       summary = tallied(summary, [done]);
       notes = noted(notes, [done]);
@@ -972,8 +1043,12 @@ const drainQueue = async (
   const saved = await save(deps, statePath, finished, input.dryRun);
   if (!saved.ok) return saved;
   await writeIndexes(deps, input, finished);
-  const withAbandoned = abandonedNotes(notes, state, finished);
+  const isHeld = (threadId: string): boolean => finished.threads[threadId] !== undefined || finished.pending.includes(threadId) || finished.retry[threadId] !== undefined;
+  await forgetSlowThreads(deps, mailboxRoot(deps.kbRoot), isHeld);
+  const left = waitingNotes(waiting, 'conversations');
+  summary = { ...summary, failed: summary.failed + left.length };
+  const withAbandoned = abandonedNotes(noted(notes, [{ ...NOT_ASKED, notes: { failed: left } }]), state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
   const ran: SourceRun = { id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) };
-  return ok(withComplete(ran, isSwept === true && refused.length === 0, finished.retry));
+  return ok(withComplete(ran, isSwept === true && refused.length === 0 && finished.pending.length === 0, finished.retry));
 };
