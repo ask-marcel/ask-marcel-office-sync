@@ -10,12 +10,26 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+### Changes for callers
+
+None.
+
+## 0.8.1 (2026-12-31)
+
 One very large conversation no longer keeps new mail out of the copy, and an `update` that nobody watches ends by itself.
 
 The fault: a conversation of hundreds of automatic mails, each with thousands of tables and pictures, took longer than the time that a
 scheduled update has. Each run started it again, and read no new mail, no calendar and no chats. Versions 0.8.0 and older have it. The first
 run after this update brings the new mail, the calendar and the chats, and goes on with the large conversation by itself. Delete and
 change nothing by hand.
+
+### How to update from 0.8.0
+
+- Install it and run `ask-marcel-office-sync update` as usual. No setting changes.
+- When you had started `update` with `--skip mailbox` because of this fault, start it without that again.
+- A large conversation can take some more runs. `kb/_sync-report.md` says how many of its messages are read. You need to do nothing for it.
+- When more than one computer uses the folder, update each of them. An older version starts the conversation again.
+- **From 0.7.0 or older:** first read `How to update` of the versions between. They are true for this version too.
 
 ### Changes for callers
 
@@ -38,11 +52,21 @@ change nothing by hand.
 - A message that takes longer than one minute to convert gets its plain text in the note, with a line that says so. It is tried again after
   one week, and with a new version of the library. A post of a team is treated in the same way, and its plain text has the replies too.
 - `--time-limit <minutes>` for `update`.
-- Each run writes at least one conversation while something waits, however long the look into the folders takes.
+- Each run works on at least one conversation while something waits, however long the look into the folders takes.
 - An `update` with a time limit reads the Inbox and Sent Items before all other folders. With hundreds of slow folders, new mail there no
   longer waits for a later run.
 - The list of a mailbox keeps its place too. When the time is over in the middle of a folder, or among many new conversations, the next run goes
   on from there. Before, a run that was stopped there began the whole list again.
+- A mail with tables inside tables converts in about a second now, where it took minutes or hours. This comes with the library of
+  `ask-marcel-office-cli` 3.3.1.
+
+### Known limits
+
+- It was tried with invented mails on Linux: 275 mails of 2.5 MB with 1,400 tables each. No real mailbox was used.
+- Only mail keeps its place in a list. The first copy of a very large library, group or team must fit in the time of the run: use a terminal, or a
+  longer `--time-limit`.
+- When a source is stopped because its time was over, the line `stop:` and `kb/_sync-report.md` give the place in numbers, and not the name of
+  the conversation. When the mailbox ends by itself in time, the report names it.
 
 ## 0.8.0 (2026-12-30)
 
