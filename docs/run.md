@@ -131,6 +131,9 @@ ask-marcel-office-sync update --time-limit 8
   chats and the files get their turn in each run. With `--only mailbox` it has 90 percent of the time.
 - **Each run writes at least one conversation while something waits.** When the queue holds one, the look into the folders takes at most 40
   percent of the time for mail. A thread of a group inbox has the same rule.
+- **The Inbox and Sent Items are read before all other folders in each run**, in each language. When they are very full, each may use a quarter
+  of the time for the folders first, so the others get further too. With time left at the end, they go on. When Microsoft 365 does not say
+  which folders they are, for example because they are empty, the folders are read in the order that Microsoft 365 gives.
 - One conversation gets 30 percent of the time at most (see [A conversation that takes too long](notes-mail.md#a-conversation-that-takes-too-long)).
 - A first copy, or one with an earlier `--since`, can have more folders and new conversations than one run can list. The run keeps the place where
   it was, in the middle of a folder too, and the next one goes on from there.

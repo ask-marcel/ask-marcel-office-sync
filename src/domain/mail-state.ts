@@ -23,6 +23,8 @@ import type { AskFirst } from './ask-first.ts';
 import { parseUnresolved } from './unresolved-mail.ts';
 import type { UnresolvedMail } from './unresolved-mail.ts';
 import type { FolderRoles } from './folder-role.ts';
+import { parseMainFolders } from './main-folders.ts';
+import type { MainFolders } from './main-folders.ts';
 import { wellKnownOf } from './well-known-folders.ts';
 import type { WellKnownFolders } from './well-known-folders.ts';
 
@@ -176,6 +178,8 @@ export type MailboxState = {
   // The ids of the trash and the junk folder, which a prune compares with the folder of a draft.
   // Additive: a file from before holds none, and the next sweep asks for them.
   readonly wellKnown?: WellKnownFolders;
+  // The ids of the Inbox and Sent Items, which a run with a time limit reads first. Additive: a file from before holds none.
+  readonly mainFolders?: MainFolders;
   // The folders that are the trash or the junk, or sit inside one, as the last sweep found them: what the
   // message index gives. Additive: a file from before holds none, and the next sweep finds them.
   readonly folderRoles?: FolderRoles;
@@ -352,6 +356,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     unsweptFolders: textsOf(raw['unsweptFolders']),
     ownAddresses: stringList(raw['ownAddresses']),
     ...wellKnownOf(raw['wellKnown']),
+    ...parseMainFolders(raw['mainFolders']),
     ...parseFolderRoles(raw['folderRoles']),
     ...parseUnresolved(raw['unresolved']),
     ...parseAskFirst(raw['askFirst']),
