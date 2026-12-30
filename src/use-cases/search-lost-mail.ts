@@ -27,6 +27,8 @@ export type SearchInput = {
   readonly unlisted?: ReadonlySet<string>;
   readonly listed?: boolean;
   readonly since: string | undefined;
+  // The search has had its time in this run: it goes on in the next one, and the new mail gets its turn. Absent, it has no limit.
+  readonly isOver?: () => boolean;
   readonly save: (state: MailboxState) => Promise<Result<void, StepError>>;
 };
 
@@ -42,6 +44,8 @@ export type Searched = {
 };
 
 const SEARCHING = `${MAILBOX_NAME}, looking one time for mail that is missing`;
+
+const SEARCH_TIME = 'its time in this run was over';
 
 // How many pages of 100 messages the search reads between two saves: a run stopped part way reads these again.
 const PAGES_A_SAVE = 50;
@@ -73,6 +77,7 @@ type Asking = {
   readonly unlisted: ReadonlySet<string>;
   readonly since: string | undefined;
   readonly isLost: (message: FoundMail) => boolean;
+  readonly isOver?: () => boolean;
   readonly keep: (search: LostMailSearch) => Promise<Result<void, StepError>>;
 };
 
@@ -104,6 +109,11 @@ const pageFurther = async (deps: SearchDeps, at: SearchedFolder, read: FolderRea
 // A folder that no list named, and that is gone, was deleted since.
 const deletedSince = (asking: Asking, folder: MailFolder, error: MailReaderError): boolean => asking.unlisted.has(folder.id) && notFound(error);
 
+const isSaveDue = (pages: number): boolean => pages > 0 && pages % PAGES_A_SAVE === 0;
+
+// Asked after one page at the least, so each run gets further.
+const isOutOfTime = ({ isOver }: Asking, pages: number): boolean => pages > 0 && isOver?.() === true;
+
 // One folder, read to its end from where the search stands.
 const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMailSearch, asking: Asking): Promise<Result<FolderSearch, StepError>> => {
   const rest = others(from, folder.id);
@@ -112,7 +122,8 @@ const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMail
   let pages = 0;
   while (read.at !== undefined) {
     const search = { ...from, at: [...rest, read.at], found: read.found };
-    const kept = pages > 0 && pages % PAGES_A_SAVE === 0 ? await asking.keep(search) : ok(undefined);
+    if (isOutOfTime(asking, pages)) return ok({ search, refused: { kind: 'transient', message: SEARCH_TIME } });
+    const kept = isSaveDue(pages) ? await asking.keep(search) : ok(undefined);
     if (!kept.ok) return kept;
     const further = await pageFurther(deps, read.at, read, asking);
     if (!further.ok)
@@ -197,6 +208,7 @@ export const searchLostMail = async (deps: SearchDeps, input: SearchInput, state
     since: input.since,
     isLost: (message) => isLostIn(state, input.since, message),
     keep,
+    isOver: input.isOver,
   });
   deps.progress.done();
   if (!read.ok) return read;

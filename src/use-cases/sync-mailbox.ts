@@ -60,6 +60,7 @@ import {
 } from '../domain/mail-state.ts';
 import { searchRemark } from '../domain/lost-mail.ts';
 import { joinedUnresolved, notFoundIn, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
+import type { UnresolvedMail } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
 import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
@@ -70,7 +71,7 @@ import type { SaveState, SavesState } from './paced-states.ts';
 import type { Files, RemoveFolder } from './ports/files.ts';
 import { forgetSlowThreads, slowThreads } from './kept-messages.ts';
 import { isDueAgain, unfinishedReason } from './read-messages.ts';
-import { waitingNotes } from './run-time.ts';
+import { TIME_OVER, waitingNotes } from './run-time.ts';
 import type { SourceTime } from './run-time.ts';
 import { inQueueOrder } from '../domain/mail-queue.ts';
 import type { Logger } from './ports/logger.ts';
@@ -211,7 +212,10 @@ const save = async (deps: SavesState, path: string, state: MailboxState, dryRun:
   return written.ok ? ok(undefined) : { ok: false, error: { step: 'saveMailState', cause: written.error.kind, message: written.error.message } };
 };
 
-type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage>; readonly cutShort?: boolean };
+type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage>; readonly cutShort?: boolean; readonly goesOn?: boolean };
+
+// The part of the input that says how far the read of a folder goes: back to a day, and for how long.
+type Reach = Pick<SyncMailboxInput, 'since' | 'time'>;
 
 // The two counters that run before anything is written: a first run reads the whole mailbox a page at
 // a time and then reads one header for every conversation in it, minutes against a blank screen.
@@ -241,13 +245,22 @@ const firstPage = async (deps: SyncMailboxDeps, folder: MailFolder, cursor: stri
 
 // What reading a folder to the end of its delta brought back. `filtered` counts what a cursor taken
 // under a day has returned, and is absent for a cursor that reaches everything.
-type FolderRead = { readonly messages: ReadonlyArray<MailMessage>; readonly deltaLink?: string; readonly filtered?: number; readonly cutShort: boolean };
+type FolderRead = {
+  readonly messages: ReadonlyArray<MailMessage>;
+  readonly deltaLink?: string;
+  readonly filtered?: number;
+  readonly cutShort: boolean;
+  readonly goesOn?: boolean;
+};
 
-const pagedOut = async (deps: SyncMailboxDeps, folder: MailFolder, first: MailDeltaPage): Promise<Result<FolderRead, MailReaderError>> => {
+// When the time of the mailbox is over, the link of the next page is the cursor: the next run goes on from there. Without it a
+// folder that takes longer than a run would be read from its start each time, and never to its end.
+const pagedOut = async (deps: SyncMailboxDeps, folder: MailFolder, first: MailDeltaPage, time: SourceTime | undefined): Promise<Result<FolderRead, MailReaderError>> => {
   const messages: MailMessage[] = [...first.messages];
   const seen = new Set<string>();
   let page = first;
   while (page.nextLink !== undefined && !seen.has(page.nextLink)) {
+    if (time?.isOver() === true) return ok({ messages, deltaLink: page.nextLink, cutShort: false, goesOn: true });
     seen.add(page.nextLink);
     const next = await deps.reader.deltaFrom(page.nextLink);
     if (!next.ok) return next;
@@ -270,11 +283,16 @@ const counted = (before: number | undefined, messages: ReadonlyArray<MailMessage
 
 // The whole folder, after a read under a day that returned too much to trust. What that read said was
 // removed is kept: only a cursor reports a removal, and the whole read starts from none.
-const readWhole = async (deps: SyncMailboxDeps, folder: MailFolder, removed: ReadonlyArray<MailMessage>): Promise<Result<FolderRead, MailReaderError>> => {
+const readWhole = async (
+  deps: SyncMailboxDeps,
+  folder: MailFolder,
+  removed: ReadonlyArray<MailMessage>,
+  time: SourceTime | undefined
+): Promise<Result<FolderRead, MailReaderError>> => {
   deps.logger.info('mail.filter-outgrown', { folderId: folder.id });
   const first = await deps.reader.folderDelta(folder.id);
   if (!first.ok) return first;
-  const whole = await pagedOut(deps, folder, first.value);
+  const whole = await pagedOut(deps, folder, first.value, time);
   return whole.ok ? ok({ ...whole.value, messages: [...removed, ...whole.value.messages] }) : whole;
 };
 
@@ -282,25 +300,27 @@ const readFolder = async (
   deps: SyncMailboxDeps,
   folder: MailFolder,
   known: MailboxState['folders'][string] | undefined,
-  since: string | undefined
+  { since, time }: Reach
 ): Promise<Result<FolderRead, MailReaderError>> => {
   const first = await firstPage(deps, folder, known?.deltaLink, since);
   if (!first.ok) return first;
-  const read = await pagedOut(deps, folder, first.value.page);
+  const read = await pagedOut(deps, folder, first.value.page, time);
   if (!read.ok) return read;
   const filtered = counted(countBefore(first.value.followed, known?.filtered, since), read.value.messages);
   if (filtered === undefined || filtered < FILTERED_CEILING) return ok({ ...read.value, filtered });
   return readWhole(
     deps,
     folder,
-    read.value.messages.filter((message) => message.isDeleted)
+    read.value.messages.filter((message) => message.isDeleted),
+    time
   );
 };
 
-const sweepFolder = async (deps: SyncMailboxDeps, state: MailboxState, folder: MailFolder, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {
-  const read = await readFolder(deps, folder, state.folders[folder.id], since);
+const sweepFolder = async (deps: SyncMailboxDeps, state: MailboxState, folder: MailFolder, reach: Reach): Promise<Result<Swept, MailReaderError>> => {
+  const read = await readFolder(deps, folder, state.folders[folder.id], reach);
   if (!read.ok) return read;
-  return ok({ state: withFolderCursor(state, folder.id, folder.name, read.value.deltaLink, read.value.filtered), messages: read.value.messages, cutShort: read.value.cutShort });
+  const { messages, deltaLink, filtered, cutShort, goesOn } = read.value;
+  return ok({ state: withFolderCursor(state, folder.id, folder.name, deltaLink, filtered), messages, cutShort, goesOn });
 };
 
 // `messageIds` is oldest first. `subject` is the oldest message's, which is what the thread's document is
@@ -354,16 +374,22 @@ const conversationsOf = (messages: ReadonlyArray<MailMessage>, since: string | u
 // reply carries the same root, so any held message answers alike. It must not be the newest, since
 // `list-conversation-messages` spans every folder and an unsent draft carries a newer time than any
 // real message and no `References` at all.
-const resolveThreads = async (deps: SyncMailboxDeps, state: MailboxState, conversations: ReadonlyArray<Conversation>): Promise<MailboxState> => {
+//
+// One read for each conversation of a first copy can take longer than a run. Those with no time left are kept, as the ones that were
+// refused are, and the next run asks for them. The first is always asked for, so each run gets further.
+const resolveThreads = async (deps: SyncMailboxDeps, state: MailboxState, conversations: ReadonlyArray<Conversation>, time: SourceTime | undefined): Promise<MailboxState> => {
   const unresolved = conversations.filter((conversation) => threadOfConversation(state, conversation.id) === undefined);
   deps.progress.start(unresolved.length, RESOLVING);
   let current = state;
   let notAsked = state;
   let busy: Busy = { inARow: 0, reason: '' };
+  let asked = 0;
   for (const conversation of unresolved) {
     const shown = readable(bareSubject(conversation.subject));
     deps.progress.begin(shown);
-    if (busy.inARow < BUSY_IN_A_ROW) {
+    if (asked > 0 && time?.isOver() === true) notAsked = keptUnresolved(notAsked, conversation, TIME_OVER);
+    else if (busy.inARow < BUSY_IN_A_ROW) {
+      asked += 1;
       const answer = await resolveThread(deps, current, conversation);
       current = answer.state;
       busy = answer.busy === undefined ? { inARow: 0, reason: '' } : { inARow: busy.inARow + 1, reason: answer.busy };
@@ -459,7 +485,7 @@ type BeforeSweep = { readonly reached: MailboxState; readonly folders: FolderTre
 const searchedBefore = async (deps: SyncMailboxDeps, input: SyncMailboxInput, { reached, folders, statePath, resumes }: BeforeSweep): Promise<Result<Searched, StepError>> => {
   if (input.dryRun || resumes) return ok({ state: reached, refused: [] });
   const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps, statePath, { ...kept, since: input.since }, false);
-  const asked = { folders: folders.swept, unlisted: folders.unlisted, listed: folders.refused.length === 0, since: input.since, save: saveSearch };
+  const asked = { folders: folders.swept, unlisted: folders.unlisted, listed: folders.refused.length === 0, since: input.since, isOver: input.time?.ofThread(), save: saveSearch };
   return searchLostMail(deps, asked, reached);
 };
 
@@ -514,7 +540,7 @@ type SweepWork = {
 const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, work: SweepWork): Promise<Result<Searched, StepError>> => {
   const { before, folders, statePath, resumes, opened, searched } = work;
   deps.progress.start(folders.swept.length, SWEEPING);
-  const swept = await sweepFolders(deps, searched.state, folders, input.since);
+  const swept = await sweepFolders(deps, searched.state, folders, input);
   deps.progress.done();
   if (!swept.ok) return refusedStep('sweepFolder', swept.error);
   const { askFirst } = askFirstOf({ mail: swept.value.waiting, inside: folders.waiting });
@@ -600,14 +626,16 @@ const passedOver = (state: MailboxState, folder: MailFolder): MailboxState => {
   return withFolderCursor(state, folder.id, folder.name, known?.deltaLink, known?.filtered);
 };
 
-type Sweeping = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly answered: boolean; readonly first?: MailReaderError };
+// `later`: how many folders were not read to their end, because the time was over.
+type Sweeping = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly answered: boolean; readonly later: number; readonly first?: MailReaderError };
 
-const answeredBy = (carried: Sweeping, folder: MailFolder, { state, messages, cutShort }: Swept): Sweeping => ({
+const answeredBy = (carried: Sweeping, folder: MailFolder, { state, messages, cutShort, goesOn }: Swept): Sweeping => ({
   ...carried,
   state,
   messages: [...carried.messages, ...messages],
   refused: [...carried.refused, ...cutShortNotes(`folder ${folder.name}`, cutShort)],
   answered: true,
+  later: carried.later + (goesOn === true ? 1 : 0),
 });
 
 // A folder that no list of this run named, and that is gone, was deleted since: that is no failure.
@@ -622,26 +650,44 @@ const refusedBy = (deps: SyncMailboxDeps, carried: Sweeping, folder: MailFolder,
   };
 };
 
-const sweptBy = ({ answered, first, ...done }: Sweeping, waiting: ReadonlyArray<string>): SweptFolders => ({
+// One folder answers before the time is asked, so each run gets further.
+const isForLater = ({ answered }: Sweeping, { time }: Reach): boolean => answered && time?.isOver() === true;
+
+const leftForLater = (carried: Sweeping, folder: MailFolder): Sweeping => ({ ...carried, state: passedOver(carried.state, folder), later: carried.later + 1 });
+
+// The next run begins with a folder that was not asked for, or not read to its end.
+const comesFirst = (over: MailReaderError | undefined, swept: Result<Swept, MailReaderError>): boolean => over !== undefined || (swept.ok && swept.value.goesOn === true);
+
+const sweepUnless = async (over: MailReaderError | undefined, sweep: () => Promise<Result<Swept, MailReaderError>>): Promise<Result<Swept, MailReaderError>> =>
+  over === undefined ? sweep() : err(over);
+
+const sweptBy = ({ answered, first, later, ...done }: Sweeping, waiting: ReadonlyArray<string>): SweptFolders => ({
   ...done,
+  refused: [...done.refused, ...waitingNotes(later, 'folders')],
   waiting,
   ...(answered || first === undefined ? {} : { ended: first }),
 });
 
 // A folder that is refused costs only itself. When Microsoft is busy for a few folders in a row, the others are
-// not asked for, and the next run begins with them.
-const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: FolderTree, since: string | undefined): Promise<Result<SweptFolders, MailReaderError>> => {
+// not asked for, and the next run begins with them. So it does when the time of the mailbox is over: what the others gave is queued
+// and saved with their cursors.
+const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: FolderTree, reach: Reach): Promise<Result<SweptFolders, MailReaderError>> => {
   const streak = createBusyStreak();
   const passed: string[] = [];
   const before = state.askFirst?.mail ?? [];
-  let current: Sweeping = { state, messages: [], refused: [], answered: false };
+  let current: Sweeping = { state, messages: [], refused: [], answered: false, later: 0 };
   for (const folder of inTurn(tree.swept, before)) {
+    if (isForLater(current, reach)) {
+      passed.push(folder.id);
+      current = leftForLater(current, folder);
+      continue;
+    }
     deps.progress.begin(folder.name);
     const over = streak.over();
-    const swept = over === undefined ? await sweepFolder(deps, current.state, folder, since) : err(over);
+    const swept = await sweepUnless(over, async () => sweepFolder(deps, current.state, folder, reach));
     if (!swept.ok && swept.error.kind === 'auth') return swept;
     deps.progress.step(folder.name);
-    if (over !== undefined) passed.push(folder.id);
+    if (comesFirst(over, swept)) passed.push(folder.id);
     streak.heard(swept.ok ? undefined : swept.error);
     current = swept.ok ? answeredBy(current, folder, swept.value) : refusedBy(deps, current, folder, swept.error, tree.unlisted.has(folder.id));
   }
@@ -691,7 +737,7 @@ const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state
   const dirty = askedAgain(state, dirtyOf(state, found.messages, input.since), found, input.since);
   deps.logger.info('mail.enumerated', { messages: found.messages.length, conversations: conversationsOf(found.messages, input.since).length, queued: dirty.length });
   // Each kept conversation is asked for here, so what is kept after this is only what is refused now.
-  const resolved = await resolveThreads(deps, { ...state, unresolved: undefined }, dirty);
+  const resolved = await resolveThreads(deps, { ...state, unresolved: undefined }, dirty, input.time);
   const triedOut = (threadId: string): boolean => outOfTries(resolved.retry[threadId]);
   const extra = [...found.extra, ...found.removed].filter((threadId) => !triedOut(threadId));
   const swept = [...new Set([...threadsToRender(resolved, dirty), ...extra])];
@@ -984,6 +1030,9 @@ const remarkOf = ({ found, whole }: Pick<Searched, 'found' | 'whole'>, state: Ma
   return { remark: searchRemark({ found: found.length, filed: found.length - left.length, waiting: waiting.length }, whole === true) };
 };
 
+const unresolvedFor = (state: MailboxState, isFor: (reason: string) => boolean): UnresolvedMail =>
+  Object.fromEntries(Object.entries(state.unresolved ?? {}).filter(([, { reason }]) => isFor(reason)));
+
 const drainQueue = async (
   deps: SyncMailboxDeps,
   input: SyncMailboxInput,
@@ -992,11 +1041,12 @@ const drainQueue = async (
   refusedLinks: RefusedLinks
 ): Promise<Result<SourceRun, StepError>> => {
   let current = state;
-  const refused = [...folders, ...unresolvedNotes(state.unresolved)];
+  const refused = [...folders, ...unresolvedNotes(unresolvedFor(state, (reason) => reason !== TIME_OVER))];
   let summary: RunSummary = { ...EMPTY, failed: refused.length };
   let notes: RunNotes = { ...NO_NOTES, failed: refused };
   let unsaved: Result<never, StepError> | undefined;
-  let waiting = 0;
+  let waiting = Object.keys(unresolvedFor(state, (reason) => reason === TIME_OVER)).length;
+  const notAsked = waiting;
   // The queue is saved already, and the run can stop before its first thread ends.
   const opened = await recordAll(input, [], { kind: KIND, source: MAILBOX_NAME, notes });
   if (!opened.ok) return opened;
@@ -1050,5 +1100,5 @@ const drainQueue = async (
   const withAbandoned = abandonedNotes(noted(notes, [{ ...NOT_ASKED, notes: { failed: left } }]), state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
   const ran: SourceRun = { id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) };
-  return ok(withComplete(ran, isSwept === true && refused.length === 0 && finished.pending.length === 0, finished.retry));
+  return ok(withComplete(ran, isSwept === true && refused.length === 0 && notAsked === 0 && finished.pending.length === 0, finished.retry));
 };
