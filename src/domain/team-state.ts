@@ -10,6 +10,8 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isBefore } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { simpleOf } from './mail-state.ts';
+import type { SimpleMark } from './mail-state.ts';
 import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import { UNDATED_DAY, dayIn } from './zoned-day.ts';
 import type { Attempts } from './retry-ledger.ts';
@@ -31,6 +33,8 @@ export type PostRecord = {
   readonly title: string;
   readonly from?: string;
   readonly messages?: Readonly<Record<string, string>>;
+  // The note has only the plain text of the post: when it was tried, and with which library.
+  readonly simple?: SimpleMark;
 };
 
 export const DELETED = 'deleted';
@@ -89,6 +93,7 @@ const postOf = (entry: Record<string, unknown>): PostRecord => ({
   title: readString(entry, 'title') ?? '',
   from: readString(entry, 'from'),
   ...marksOf(entry['messages']),
+  ...simpleOf(entry['simple']),
 });
 
 const channelOf = (entry: Record<string, unknown>): ChannelState => {
@@ -142,6 +147,17 @@ export const withMarks = (state: TeamState, channelId: string, posts: ReadonlyAr
     return withChannel(carried, channelId, { ...channel, posts: { ...channel.posts, [post.id]: { ...record, messages: messageMarks(post.messages) } } });
   }, state);
 
+// A post with only its plain text was tried again, and still has only that: the next try waits as long as the first one.
+export const withSimple = (state: TeamState, channelId: string, ids: ReadonlyArray<string>, simple: SimpleMark): TeamState => {
+  const channel = state.channels[channelId];
+  if (channel === undefined) return state;
+  const again = Object.entries(channel.posts).flatMap(([id, record]) => (ids.includes(id) && record.simple !== undefined ? [[id, { ...record, simple }] as const] : []));
+  return withChannel(state, channelId, { ...channel, posts: { ...channel.posts, ...Object.fromEntries(again) } });
+};
+
+export const simplePosts = (state: TeamState, channelId: string, isDue: (mark: SimpleMark) => boolean): ReadonlyArray<string> =>
+  Object.entries(state.channels[channelId]?.posts ?? {}).flatMap(([id, { simple }]) => (simple !== undefined && isDue(simple) ? [id] : []));
+
 export const withPost = (state: TeamState, channelId: string, name: string, postId: string, record: PostRecord): TeamState => {
   const channel = channelIn(state, channelId, name);
   return withChannel(state, channelId, { ...channel, posts: { ...channel.posts, [postId]: record } });
@@ -159,8 +175,15 @@ export type ChannelWork = { readonly write: ReadonlyArray<ChannelPost>; readonly
 // nothing otherwise; a post the ledger holds at the same `lastModified` is skipped, which is what
 // makes re-reading a delta after a stopped run cost nothing; the rest is written, oldest change
 // first so a stopped run leaves a prefix. A post last changed before the day is left out, and so is a
-// post that a prune deleted and that nothing changed since.
-export const channelWork = (state: TeamState, channelId: string, posts: ReadonlyArray<ChannelPost>, since?: string, today?: string): ChannelWork => {
+// post that a prune deleted and that nothing changed since. One of `again` is written once more, as it is.
+export const channelWork = (
+  state: TeamState,
+  channelId: string,
+  posts: ReadonlyArray<ChannelPost>,
+  since?: string,
+  today?: string,
+  again: ReadonlyArray<string> = []
+): ChannelWork => {
   const known = state.channels[channelId]?.posts ?? {};
   const archive = posts.flatMap((post) => {
     const record = known[post.id];
@@ -170,7 +193,7 @@ export const channelWork = (state: TeamState, channelId: string, posts: Readonly
     .filter(
       (post) =>
         !post.deleted &&
-        known[post.id]?.lastModified !== post.lastModified &&
+        (known[post.id]?.lastModified !== post.lastModified || again.includes(post.id)) &&
         !isBefore(post.lastModified, since) &&
         !isLeftAlone(state.retry?.[post.id], post.lastModified, today) &&
         !(known[post.id] === undefined && prunedAway(state.prunedBefore, post.lastModified, false))

@@ -37,9 +37,10 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { dueSimple, isTriedAgain, simpleEntry, simpleMark, stillSimple } from './simple-posts.ts';
 import { readState } from './state-file.ts';
 import type { Filed } from '../domain/folder-owner.ts';
-import type { ChannelSummary, CutPost, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
+import type { ChannelSummary, PartOfPost, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
 import type { RefusedPart, RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import {
@@ -95,6 +96,8 @@ export type SyncTeamDeps = {
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
   readonly lastRun?: string;
+  // The version of the library that converts: a new one tries a post with only its plain text again.
+  readonly library?: string;
 };
 
 // A team is synced channel by channel, the way a site is synced library by library, and for the
@@ -181,15 +184,19 @@ const notPosted = async (context: ChannelContext, state: TeamState, post: Channe
 
 // What the library made of a post, and the post as its note shows it: with all of its replies, or with
 // the newest ones and the line of the report that says so.
-type Shown = { readonly post: ChannelPost; readonly markdown: string; readonly left: ReadonlyArray<ReportEntry> };
+type Shown = { readonly post: ChannelPost; readonly markdown: string; readonly left: ReadonlyArray<ReportEntry>; readonly isSimple: boolean };
 
-const shownPost = (post: ChannelPost, read: string | CutPost, name: string): Shown => {
-  if (typeof read === 'string') return { post, markdown: read, left: [] };
+const shownPost = (post: ChannelPost, read: string | PartOfPost, name: string): Shown => {
+  if (typeof read === 'string') return { post, markdown: read, left: [], isSimple: false };
+  const isSimple = isSimpleText(read);
+  const plain = read.simple === undefined ? [] : [simpleEntry(name, read.simple)];
+  if (read.newestReplies === undefined) return { post, markdown: read.text, left: plain, isSimple };
   const held = withNewestReplies(post, read.newestReplies);
-  return { post: held.post, markdown: `${read.text}\n\n${newestRepliesLine(read.newestReplies)}`, left: [cutPostEntry(name, read.newestReplies, held.older)] };
+  return { post: held.post, markdown: `${read.text}\n\n${newestRepliesLine(read.newestReplies)}`, left: [cutPostEntry(name, read.newestReplies, held.older), ...plain], isSimple };
 };
 
 type Landed = {
+  readonly isSimple: boolean;
   readonly left: ReadonlyArray<ReportEntry>;
   readonly post: ChannelPost;
   readonly file: string;
@@ -202,7 +209,14 @@ type Landed = {
 const posted = (context: ChannelContext, landed: Landed): Done => {
   const { post, file, title, before, archived, left } = landed;
   const { channel } = context;
-  const record: PostRecord = { file, lastModified: post.lastModified, title, from: post.author, ...(post.messages === undefined ? {} : { messages: messageMarks(post.messages) }) };
+  const record: PostRecord = {
+    file,
+    lastModified: post.lastModified,
+    title,
+    from: post.author,
+    ...(post.messages === undefined ? {} : { messages: messageMarks(post.messages) }),
+    ...(landed.isSimple ? { simple: simpleMark(context.deps) } : {}),
+  };
   const change = postWritten({ of: postOf(context), post, before, after: record, archived });
   return {
     apply: (carried) => ({ ...withPost(carried, channel.id, channel.name, post.id, record), retry: clearAttempt(carried.retry, post.id) }),
@@ -211,6 +225,11 @@ const posted = (context: ChannelContext, landed: Landed): Done => {
     changes: change === undefined ? [] : [change],
   };
 };
+
+const isSimpleText = (read: string | PartOfPost): boolean => typeof read !== 'string' && read.simple !== undefined;
+
+const heldAt = async (deps: SyncTeamDeps, aside: SetAside, before: PostRecord | undefined, file: string): Promise<string | undefined> =>
+  sameIgnoringCase(before?.file ?? '', file) ? heldInPlace(deps, aside) : undefined;
 
 // A version before that would not move aside, held open most often, would be lost to a write at its
 // own path, so the post waits for a run that can move it.
@@ -228,8 +247,9 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
     return { ...(await notPosted(context, state, post, title, NOTHING_ASIDE, markdown.error.message)), busy: isBusyKind(markdown.error.kind) };
   }
   const before = state.channels[channel.id]?.posts[post.id];
+  if (isTriedAgain(before, post) && isSimpleText(markdown.value)) return NOT_ASKED;
   const aside = await setAsideBefore(deps, before);
-  const held = sameIgnoringCase(before?.file ?? '', file) ? await heldInPlace(deps, aside) : undefined;
+  const held = await heldAt(deps, aside, before, file);
   if (held !== undefined) return notPosted(context, state, post, title, aside, held);
   const shown = shownPost(post, markdown.value, reportName(channel, title));
   const written = await deps.files.writeText(
@@ -250,19 +270,24 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   }
   // Landed: a file of the version before that would not move is no longer the post's.
   await letGo(deps, aside);
-  return posted(context, { post: shown.post, left: shown.left, file, title, before, archived: aside.moved[0]?.to });
+  return posted(context, { post: shown.post, left: shown.left, isSimple: shown.isSimple, file, title, before, archived: aside.moved[0]?.to });
 };
 
 // A post out of tries has its one try a day, which the run can leave for the next one.
 const writeOrLeave = async (context: ChannelContext, state: TeamState, planned: PlannedPost): Promise<Done> => {
   const { post } = planned;
+  const before = state.channels[context.channel.id]?.posts[post.id];
   const done = await tried(
     context.deps.lastTries,
     isGivenUp(state.retry?.[post.id], post.lastModified),
     async () => writeOne(context, state, planned),
     (one) => one.busy === true
   );
-  return done ?? NOT_ASKED;
+  if (done === undefined) return NOT_ASKED;
+  // It has its plain text: a try that gives nothing better is no failure, and costs the channel nothing.
+  if (!isTriedAgain(before, post) || done.counted.converted !== undefined) return done;
+  const left = simpleEntry(reportName(context.channel, before?.title ?? post.id), 'its conversion takes too long, or it could not be read again');
+  return { apply: (carried) => stillSimple(context.deps, carried, context.channel.id, [post.id]), counted: { skipped: 1 }, notes: { skipped: [left] }, busy: done.busy };
 };
 
 // A post deleted in Teams goes under the archive and gives its row, at the time Graph deleted it.
@@ -382,7 +407,8 @@ const cursorAfter = (before: Progressing, after: Progressing, deltaLink: string 
 // are those of version 0.3.0, which kept no id of their channel but the name it had, and a name can go to
 // another channel: each channel is searched one time for them, and one that refuses it, one time a day. Only a read of the channel from its start
 // names them again: once a day for a post given up, while there is one.
-type DuePosts = { readonly own: ReadonlyArray<string>; readonly lost: ReadonlyArray<string> };
+// `simple` are the posts with only their plain text that are to be tried again.
+type DuePosts = { readonly own: ReadonlyArray<string>; readonly lost: ReadonlyArray<string>; readonly simple: ReadonlyArray<string> };
 
 const duePosts = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary): DuePosts => {
   const today = dayOfRun(deps.clock.nowIso());
@@ -391,6 +417,7 @@ const duePosts = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary)
     return attempt === undefined ? [] : [{ id, attempt }];
   });
   return {
+    simple: dueSimple(deps, state, channel.id),
     own: due.filter(({ attempt }) => attempt.place === channel.id).map(({ id }) => id),
     lost: due.filter(({ attempt }) => isLost(attempt) && attempt.searched?.includes(channel.id) !== true && attempt.searchRefused?.[channel.id] !== today).map(({ id }) => id),
   };
@@ -529,8 +556,8 @@ const withRefusedPart = (carried: Progressing, channel: ChannelSummary, error: T
 
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
-  const { own, lost } = duePosts(deps, carried.state, channel);
-  const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
+  const { own, lost, simple } = duePosts(deps, carried.state, channel);
+  const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length + simple.length > 0);
   if (!read.ok) return read.error.kind === 'auth' ? refusedStep('postsDelta', read.error) : unread(deps, input, withRefusedPart(carried, channel, read.error), channel, read.error);
   const known =
     read.value.refused === true
@@ -538,13 +565,14 @@ const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Pr
           ...carried,
           state: askedInVain(
             deps,
-            carried.state,
+            // Asked for in vain too: the next try waits a week.
+            stillSimple(deps, carried.state, channel.id, simple),
             channel,
             [...own, ...lost].filter((id) => !isNamed(read.value.delta, id))
           ),
         }
       : carried;
-  return filePosts(context, known, read.value, { own, lost });
+  return filePosts(context, known, read.value, { own, lost, simple });
 };
 
 type GonePost = { readonly id: string; readonly record: PostRecord };
@@ -609,7 +637,7 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   const { deps, input, channel } = context;
   const { delta } = read;
   const whole = readToTheEnd(read);
-  const work = channelWork(carried.state, channel.id, delta.posts, input.since, dayOfRun(deps.clock.nowIso()));
+  const work = channelWork(carried.state, channel.id, delta.posts, input.since, dayOfRun(deps.clock.nowIso()), due.simple);
   if (input.dryRun) return ok({ ...carried, summary: { ...carried.summary, queued: carried.summary.queued + work.write.length } });
   deps.progress.start(work.write.length, `${input.team.name} / ${channel.name}`);
   const posts = lastTriesLast(work.write, (post) => lastAsked(carried.state.retry?.[post.id], post.lastModified));
@@ -628,7 +656,9 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   if (!goneRows.ok) return err(goneRows.error);
   const forgotten = whole ? broughtNoMore(due.own, work.write, doubts) : [];
   const folded = fold(forgetting(fold(written.value, gone), delta.posts, forgotten), doubts);
-  const searched = whole ? searchedFor(folded.state, channel, due.lost, delta.posts) : folded.state;
+  // One that the read from the start brought no work for is out of reach: it keeps its plain text, and is not asked for in each run.
+  const kept = whole ? stillSimple(deps, folded.state, channel.id, broughtNoMore(due.simple, work.write, [])) : folded.state;
+  const searched = whole ? searchedFor(kept, channel, due.lost, delta.posts) : kept;
   const done = { ...folded, state: withMarks(searched, channel.id, delta.posts) };
   await writeIndex(context, done.state);
   // Told as a part that failed: what the page behind it holds is asked for again.

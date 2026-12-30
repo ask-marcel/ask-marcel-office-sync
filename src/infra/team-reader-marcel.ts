@@ -2,10 +2,10 @@ import { parsePostsDelta, withOwner } from '../domain/channel-post.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import type { CutPost, TeamReader, TeamReaderError } from '../use-cases/ports/team-reader.ts';
+import type { PartOfPost, TeamReader, TeamReaderError } from '../use-cases/ports/team-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry, everyPageOfChanges } from './every-page.ts';
-import { readString } from './mail-reader-marcel.ts';
+import { messageTextOf, readString } from './mail-reader-marcel.ts';
 import { remembered } from './remembered.ts';
 
 // A team reads through four commands that arrived together in 2.7.0, all on Graph and the basic
@@ -36,12 +36,20 @@ const REPLIES_CUT = /\breplies truncated after \d+ pages \((\d+) replies rendere
 const PICTURE_HINT = '[image: hosted in Teams, pass --inline-images true to embed]';
 const PICTURE_IN_TEAMS = '[image: a picture is in this post, open it in Teams]';
 
-const noteOf = (answer: unknown): string => readString(answer, 'note') ?? '';
+// A post that kept only its plain text says it in `refused`: the run stopped the library before its note.
+const noteOf = (answer: unknown): string => {
+  const refused = readString(answer, 'refused');
+  return refused === undefined ? (readString(answer, 'note') ?? '') : `replies fetch failed (${refused})`;
+};
 
-const textOf = (answer: unknown): string | CutPost => {
-  const text = (readString(answer, 'text') ?? '').replaceAll(PICTURE_HINT, PICTURE_IN_TEAMS);
+const textOf = (answer: unknown): string | PartOfPost => {
+  const read = messageTextOf(answer);
+  const { text, simple } = typeof read === 'string' ? { text: read, simple: undefined } : read;
+  const shown = text.replaceAll(PICTURE_HINT, PICTURE_IN_TEAMS);
   const held = REPLIES_CUT.exec(noteOf(answer))?.[1];
-  return held === undefined ? text : { text, newestReplies: Number(held) };
+  return held === undefined && simple === undefined
+    ? shown
+    : { text: shown, ...(held === undefined ? {} : { newestReplies: Number(held) }), ...(simple === undefined ? {} : { simple }) };
 };
 
 const withoutReplies = (error: TeamReaderError): Result<never, TeamReaderError> => err({ ...error, message: `its replies could not be read: ${error.message}` });
