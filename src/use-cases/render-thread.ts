@@ -5,7 +5,8 @@ import type { MailMessage } from '../domain/mail-message.ts';
 import { messageRecordOf } from '../domain/message-record.ts';
 import { quotedWordsOf } from '../domain/quoted-part.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
-import { FILE_WAITS_MESSAGE, inKeyOrder } from '../domain/mail-state.ts';
+import { inKeyOrder } from '../domain/mail-state.ts';
+import { FILE_WAITS, FILE_WAITS_MESSAGE } from '../domain/waiting-reason.ts';
 import type { AttachmentRecord, LinkedRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { renderFrontMatter } from '../domain/front-matter.ts';
 import type { Result } from '../domain/result.ts';
@@ -260,7 +261,7 @@ const placeOf = (deps: RenderThreadDeps, input: RenderThreadInput, first: MailMe
 
 // The files of a conversation can take longer than its messages. When its time is over, the note is written with the files that are
 // there, and the next run goes on with the others.
-const FILE_WAITS = { kind: 'failed', reason: `throttled: ${FILE_WAITS_MESSAGE}` } as const;
+const WAITING_FILE = { kind: 'failed', reason: FILE_WAITS } as const;
 
 const whileInTime = (reader: ThreadReader, isOver: () => boolean = (): boolean => false): ThreadReader => {
   const waits = err<MailReaderError>({ kind: 'throttled', message: FILE_WAITS_MESSAGE });
@@ -282,7 +283,7 @@ const announced = async (deps: RenderThreadDeps, label: string, converting: Conv
 
 // The same for a document a message links to, named as the drive has it.
 const announcedLink = async (deps: RenderThreadDeps, { label, isOver }: RenderThreadInput, converting: ConvertFileInput): Promise<ConvertOutcome> => {
-  if (isOver?.() === true) return FILE_WAITS;
+  if (isOver?.() === true) return WAITING_FILE;
   deps.progress.detail(label, `reading ${converting.item.name}`);
   return deps.convertFile(converting);
 };
