@@ -66,7 +66,7 @@ it('what waited is one line, in the words of its source', () => {
   ]);
 });
 
-it('a part of the time starts when it is asked for, and never goes past the time of its source', () => {
+it('a part is a share of the time that its source has left when it is asked for', () => {
   const { time, set } = at(1000);
   const mail = time.of('mailbox');
   const early = mail?.partOf(0.4);
@@ -77,7 +77,8 @@ it('a part of the time starts when it is asked for, and never goes past the time
     return [early?.(), late?.()];
   };
 
-  expect([ends(199), ends(200), ends(499), ends(500)]).toStrictEqual([
+  // 40 percent of 500, and then of the 100 that are left.
+  expect([ends(199), ends(200), ends(439), ends(440)]).toStrictEqual([
     [false, false],
     [true, false],
     [true, false],

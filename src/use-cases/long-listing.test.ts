@@ -123,7 +123,7 @@ it('new conversations whose headers take longer than a run are all in after some
   const world = { disk: createKeptDisk(), pages: { inbox: 1 }, page: 1, mails: 100, headers: 15 };
   const first = await runOnce(world);
 
-  expect([first.minutes < 14.4, Object.keys(first.state.unresolved ?? {}).length, first.failed]).toStrictEqual([true, 90, ['90 conversations']]);
+  expect([first.minutes < 14.4, Object.keys(first.state.unresolved ?? {}).length, first.failed]).toStrictEqual([true, 80, ['80 conversations']]);
   expect(first.isComplete).toBe(false);
 
   let last = first;
