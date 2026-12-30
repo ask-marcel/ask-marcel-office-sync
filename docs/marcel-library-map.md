@@ -1,9 +1,9 @@
 # Using `@ask-marcel/office-read` as a library
 
-`@ask-marcel/office-read` 1.2.1 is the library of `ask-marcel-office-cli` 3.3. The tarball in
-`vendor/` is the build of 27 December 2026, from the commit `599ff6d2` of that repo, the tag `v3.3.0`: the same calls as 1.2.0, with
-far less memory for a large file and a scanned PDF. It reads a CSV with `;` or tabs, and a text inside a zip or a mail in its own character set. The call shape below is for 1.2.1. The notes under it
-were verified against the v2.3.0 sources, and the Graph calls of 1.2.1 that this tool uses are the same, except that the owners of a site are read on every page. This is what
+`@ask-marcel/office-read` 1.2.2 is the library of `ask-marcel-office-cli` 3.3.1. The tarball in
+`vendor/` is the build of 30 December 2026, from the commit `bb87756a` of that repo, which prepares version 3.3.1: the same calls as 1.2.0, with
+far less memory for a large file and a scanned PDF. It reads a CSV with `;` or tabs, and a text inside a zip or a mail in its own character set. A mail with tables in tables converts in seconds, and one that is too large or too deep comes as plain text with `simplified: true`. The call shape below is for 1.2.2. The notes under it
+were verified against the v2.3.0 sources, and the Graph calls of 1.2.2 that this tool uses are the same, except that the owners of a site are read on every page. This is what
 the `MarcelPort` adapter in `src/infra/` must handle; the CLI binary is not used anywhere in this
 repo.
 
