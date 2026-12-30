@@ -9,7 +9,7 @@ import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
 import { convertedText, fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry } from './every-page.ts';
-import { WITH_QUOTED_PART, addressesOf, linksOf, readString, toAttachment, toBytes } from './mail-reader-marcel.ts';
+import { WITH_QUOTED_PART, addressesOf, linksOf, messageTextOf, readString, toAttachment, toBytes } from './mail-reader-marcel.ts';
 
 // A group inbox reads through the same commands a person would run. 2.5.0 had no group equivalent
 // for three of them, so a post's attachment reached its text and stopped there; 2.6.0 landed all
@@ -33,11 +33,6 @@ const PAGE_SIZE = '50';
 // `convertBytes` converts a file attached to a post in a child process with a time limit. Absent, the
 // library converts it inside this process.
 export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): GroupReader => {
-  const textOf = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
-    const raw = await call(name, params);
-    return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
-  };
-
   // An attached mail is converted by the library: its text is a converted file, and not a message.
   const attachedText = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
     const raw = await call(name, params);
@@ -86,7 +81,10 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
     },
     conversation: postsOf,
     messageMarkdown: async (ref) =>
-      forPost(ref, (parts) => textOf('convert-group-post-to-markdown', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, ...WITH_QUOTED_PART })),
+      forPost(ref, async (parts) => {
+        const raw = await call('convert-group-post-to-markdown', { ...parts, ...WITH_QUOTED_PART });
+        return raw.ok ? ok(messageTextOf(raw.value)) : raw;
+      }),
     attachments: async (ref) =>
       forPost(ref, (parts) =>
         everyEntry(call, { name: 'list-group-post-attachments', params: { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId } }, toAttachment)

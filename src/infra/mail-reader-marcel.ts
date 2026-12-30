@@ -7,7 +7,7 @@ import { KEEP_QUOTED, quotedPart } from '../domain/library-hints.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
-import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError, UnopenedLink } from '../use-cases/ports/mail-reader.ts';
+import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError, MessageText, UnopenedLink } from '../use-cases/ports/mail-reader.ts';
 import { convertedText, fileAttachmentOf, mediaOf, openLink, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry, everyPage } from './every-page.ts';
@@ -69,6 +69,15 @@ export const toAttachment = (value: unknown): MailAttachment | undefined => {
 // What a mail or a group post is converted with: the full body, and the one line where its quoted
 // part starts. The library refuses `markQuoted` without `keepQuoted`.
 export const WITH_QUOTED_PART = { keepQuoted: 'true', markQuoted: 'true' } as const;
+
+const PLAIN_TEXT_ONLY = 'the Office tool gives only its plain text';
+
+// The text of a converted message. `simplified` says that it is only the plain text: the run stopped the conversion
+// (`convert-body.ts`), or the library did not begin one.
+export const messageTextOf = (value: unknown): MessageText => {
+  const text = readString(value, 'text') ?? '';
+  return isRecord(value) && value['simplified'] === true ? { text, simple: readString(value, 'reason') ?? PLAIN_TEXT_ONLY } : text;
+};
 
 // The library's own default select leaves `contentId` out, so an inline image would arrive with no
 // way to tell which `cid:` in the body it answers to. The cast is what Graph requires to reach a
@@ -170,11 +179,6 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     return pages.ok ? ok(pages.value.flat()) : pages;
   };
 
-  const textOf = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
-    const raw = await call(name, params);
-    return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
-  };
-
   // An attached mail is converted by the library: its text is a converted file, and not a message.
   const attachedText = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
     const raw = await call(name, params);
@@ -260,7 +264,10 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     },
     // The full body, with the line of the library where its quoted part starts: the thread keeps the
     // quoted part below a marker of its own (`quoted-part.ts`).
-    messageMarkdown: async (messageId) => textOf('convert-mail-to-markdown', { messageId, ...WITH_QUOTED_PART }),
+    messageMarkdown: async (messageId) => {
+      const raw = await call('convert-mail-to-markdown', { messageId, ...WITH_QUOTED_PART });
+      return raw.ok ? ok(messageTextOf(raw.value)) : raw;
+    },
     attachments: (messageId) => everyEntry(call, { name: 'list-mail-attachments', params: { messageId, select: ATTACHMENT_FIELDS } }, toAttachment),
     attachmentMarkdown: async (messageId, attachmentId) => {
       if (convertBytes === undefined) return attachedText('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });

@@ -37,6 +37,10 @@ export type LinkedFile = {
 // this tool never opens, with the reason in words.
 export type UnopenedLink = { readonly url?: string; readonly name: string } & ({ readonly error: MailReaderError } | { readonly reason: string });
 
+// The text of one message. Its conversion can take too long: then `text` is its plain text, which says so at its top, and `simple`
+// is why.
+export type MessageText = string | { readonly text: string; readonly simple: string };
+
 // What reading one thread needs, whatever inbox holds it. A personal mailbox and a Microsoft 365
 // group inbox differ in how their threads are FOUND and not at all in how one is READ: both answer
 // with the messages, a rendering of each, and whatever they carried. Named for the job rather than
@@ -44,7 +48,7 @@ export type UnopenedLink = { readonly url?: string; readonly name: string } & ({
 // of growing a second copy of cards, attachments and images per source.
 export type ThreadReader = {
   readonly conversation: (conversationId: string) => Promise<Result<ReadonlyArray<MailMessage>, MailReaderError>>;
-  readonly messageMarkdown: (messageId: string) => Promise<Result<string, MailReaderError>>;
+  readonly messageMarkdown: (messageId: string) => Promise<Result<MessageText, MailReaderError>>;
   readonly attachments: (messageId: string) => Promise<Result<ReadonlyArray<MailAttachment>, MailReaderError>>;
   readonly attachmentMarkdown: (messageId: string, attachmentId: string) => Promise<Result<string, MailReaderError>>;
   readonly attachmentPdf: (messageId: string, attachmentId: string) => Promise<Result<Uint8Array, MailReaderError>>;
