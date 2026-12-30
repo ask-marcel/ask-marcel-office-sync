@@ -9,8 +9,9 @@ import type { PruneUnit } from '../domain/prune-mail.ts';
 import { withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import { sourceLabel } from '../domain/sync-state.ts';
+import { threadIdOf } from '../domain/thread-id.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
-import { readState, rootHeld, saveState } from './prune-mailbox.ts';
+import { readState, rootHeld, savePruned, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
 import { GROUP_STATE_FILE } from './sync-group.ts';
@@ -47,7 +48,7 @@ const groupPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: st
       commit: async (pruned, owed) => {
         const ids = prunedThreads(deps, current, root, pruned).map(([threadId]) => threadId);
         current = withPruneMark(withReachNoted(withoutGroupThreads(current, ids), { [current.source.id]: current.since }, deps.reach), limit, owed);
-        return saveState(deps.files, path, serializeGroupState(current));
+        return savePruned(deps, saveState(deps.files, path, serializeGroupState(current)), root, ids.map(threadIdOf));
       },
       indexes: async () => undefined,
     },

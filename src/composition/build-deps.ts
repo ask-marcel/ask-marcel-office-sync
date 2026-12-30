@@ -1000,6 +1000,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const prune = createPrune({
     files,
     disk: pruneDisk,
+    forget: slowMail.forget,
     words: ownWords,
     logger,
     kbRoot: config.kbRoot,
