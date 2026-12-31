@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { answerBodies } from './body-child.ts';
+import { answerBodies, exchangeOver } from './body-child.ts';
 
 const talk = async (lines: ReadonlyArray<string>, registry?: Parameters<typeof answerBodies>[1]): Promise<ReadonlyArray<unknown>> => {
   const [left, said]: [string[], string[]] = [[...lines], []];
@@ -35,5 +35,26 @@ describe('the program that converts the bodies of messages', () => {
 
     expect(await talk([request('read')], registry)).toContainEqual(failed('the run ended'));
     expect(await talk([request('none'), request('broken')], registry)).toStrictEqual([{ ready: true }, failed('the library has no none'), failed('no text')]);
+  });
+
+  it('reads its input line by line to the end, and writes each answer as a line at once', async () => {
+    const [written, flushes]: [string[], string[]] = [[], []];
+    const out = {
+      write: (text: string) => written.push(text),
+      flush: () => {
+        flushes.push(written.at(-1) ?? '');
+        return 0;
+      },
+    };
+    const known = { read: { execute: async (_graph: unknown, { id }: Record<string, string>) => ({ ok: true, value: id }) } };
+
+    await answerBodies(exchangeOver(new Blob([`${request('read')}\n${request('none')}\n`]).stream(), out), known);
+
+    expect(written).toStrictEqual([
+      '{"ready":true}\n',
+      '{"done":{"ok":true,"value":"a"}}\n',
+      '{"done":{"ok":false,"error":{"type":"api_error","message":"the library has no none"}}}\n',
+    ]);
+    expect(flushes).toStrictEqual(written);
   });
 });

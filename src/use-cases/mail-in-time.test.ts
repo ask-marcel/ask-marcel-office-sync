@@ -10,6 +10,7 @@ import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
+import type { ProgressFake } from '../test-helpers/progress-fake.ts';
 import { createKeptDisk, createRunClock, mailOf } from '../test-helpers/slow-conversation.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RenderThreadInput, RenderThreadOutcome } from './render-thread.ts';
@@ -49,6 +50,7 @@ type Ran = {
   readonly paths: ReadonlyArray<string>;
   readonly calls: ReadonlyArray<string>;
   readonly logger: LoggerFake;
+  readonly progress: ProgressFake;
 };
 
 type Given = {
@@ -65,7 +67,7 @@ const run = async ({ state, news = [], outcome = written, time, reader: seed, te
   const disk = createKeptDisk({ [STATE]: serializeMailboxState(state), ...texts });
   const reader = createMailReaderFake({ folders: [INBOX], pages: [{ messages: news.map((id) => mailOf(id)), skipped: 0, deltaLink: 'cursor-2' }], ...seed });
   const order: string[] = [];
-  const logger = createLoggerFake();
+  const [logger, progress] = [createLoggerFake(), createProgressFake()];
   const sync = createSyncMailbox({
     reader,
     files: disk.files,
@@ -75,7 +77,7 @@ const run = async ({ state, news = [], outcome = written, time, reader: seed, te
     },
     clock: createRunClock(),
     logger,
-    progress: createProgressFake(),
+    progress,
     kbRoot: 'kb',
     timezone: 'Europe/Paris',
     forget: disk.remove,
@@ -84,7 +86,7 @@ const run = async ({ state, news = [], outcome = written, time, reader: seed, te
   const result = await sync({ maxBytes: 1, dryRun: false, concurrency: 1, time });
   const parsed = parseMailboxState(JSON.parse(disk.written.get(STATE) ?? 'null'));
   if (!parsed.ok) throw new Error('the state is not whole');
-  return { result, state: parsed.value, order, paths: [...disk.written.keys()], calls: reader.calls, logger };
+  return { result, state: parsed.value, order, paths: [...disk.written.keys()], calls: reader.calls, logger, progress };
 };
 
 const failedOf = ({ result }: Ran): ReadonlyArray<{ readonly path: string; readonly reason: string }> => (result.ok ? result.value.notes.failed : []);
@@ -101,6 +103,18 @@ describe('a queue that an earlier run left', () => {
     expect([ran.state.pending, ran.state.folders['inbox']?.deltaLink, isComplete(ran)]).toStrictEqual([[], 'cursor-2', false]);
     // The next run finds no queue, and can say that all was read.
     expect(isComplete(await run({ state: ran.state }))).toBe(true);
+  });
+
+  it('does not stand still on the screen for the pages of the folders: the count there is for the queue', async () => {
+    const pages = [
+      { messages: [mailOf('one')], skipped: 0, nextLink: 'page-2' },
+      { messages: [mailOf('two')], skipped: 0, deltaLink: 'cursor-2' },
+    ];
+    const ran = await run({ state: stateOf(['old', 'one', 'two'], { pending: ids('old') }), reader: { pages } });
+
+    expect(ran.order).toHaveLength(3);
+    expect(ran.progress.started).toStrictEqual([{ total: 3, what: 'Mailbox' }]);
+    expect([ran.progress.details, ran.progress.dones]).toStrictEqual([[], [null]]);
   });
 
   it('is written also when the folders are refused, and the run names what it did not read', async () => {
