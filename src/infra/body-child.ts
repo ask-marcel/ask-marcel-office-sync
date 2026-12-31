@@ -47,21 +47,26 @@ export const answerBodies = async (exchange: Exchange, registry = commands as Re
   }
 };
 
+// The lines of the parent, and what is said to it: one line for each, written at once.
+export const exchangeOver = (input: ReadableStream<Uint8Array>, out: Pick<Bun.FileSink, 'flush'> & { readonly write: (text: string) => unknown }): Exchange => {
+  const lines = linesOf(input);
+  return {
+    next: async () => {
+      const line = await lines.next();
+      return line.done === true ? undefined : line.value;
+    },
+    say: (line) => {
+      out.write(`${line}\n`);
+      void flushed(out);
+    },
+  };
+};
+
 // The whole program. A package that holds this tool in one file has no `body-child.ts` to start: it starts itself with a word of its own,
 // and calls this (see `bodyProgram` in `convert-body.ts`).
 export const runBodyChild = async (registry?: Registry): Promise<never> => {
   const watch = watchParent();
-  const lines = linesOf(Bun.stdin.stream());
-  const next = async (): Promise<string | undefined> => {
-    const line = await lines.next();
-    return line.done === true ? undefined : line.value;
-  };
-  const out = Bun.stdout.writer();
-  const say = (line: string): void => {
-    out.write(`${line}\n`);
-    void flushed(out);
-  };
-  await answerBodies({ say, next }, registry);
+  await answerBodies(exchangeOver(Bun.stdin.stream(), Bun.stdout.writer()), registry);
   watch.terminate();
   return process.exit(0);
 };
