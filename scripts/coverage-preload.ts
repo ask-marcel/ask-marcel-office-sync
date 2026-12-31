@@ -15,9 +15,11 @@
  */
 
 // --- src/infra/ ---
+import '../src/infra/body-child.ts';
 import '../src/infra/calendar-reader-marcel.ts';
 import '../src/infra/chat-reader-marcel.ts';
 import '../src/infra/clock-system.ts';
+import '../src/infra/convert-body.ts';
 import '../src/infra/convert-child.ts';
 import '../src/infra/convert-in-child.ts';
 import '../src/infra/disk.ts';
@@ -26,6 +28,7 @@ import '../src/infra/every-page.ts';
 import '../src/infra/files-bun.ts';
 import '../src/infra/group-reader-marcel.ts';
 import '../src/infra/html-to-markdown.ts';
+import '../src/infra/lines-of.ts';
 import '../src/infra/list-reader-marcel.ts';
 import '../src/infra/local-file-reader.ts';
 import '../src/infra/lock-beat.ts';
@@ -47,6 +50,7 @@ import '../src/infra/remove-file.ts';
 import '../src/infra/source-waits.ts';
 import '../src/infra/team-reader-marcel.ts';
 import '../src/infra/todo-reader-marcel.ts';
+import '../src/infra/watch-parent.ts';
 import '../src/infra/whole-answers.ts';
 import '../src/infra/without-waits.ts';
 

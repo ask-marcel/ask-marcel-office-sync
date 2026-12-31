@@ -56,6 +56,16 @@ it('a message with only its plain text is in the note, and one line of the run n
   expect(note).toContain('body of big-000');
 });
 
+it('an installation that does not say the version of its library keeps an empty one, in the record and in what it keeps of a message', async () => {
+  const { render, written } = rendering(['big-001']);
+
+  const done = await render(input);
+
+  expect(done.ok && done.value.kind === 'rendered' ? done.value.thread.record.simple : undefined).toStrictEqual({ count: 1, day: '2026-12-20', library: '' });
+  const kept = [...written].filter(([path, text]) => path.endsWith('/.text.json') && text.includes('Words of it')).map(([, text]) => text.replaceAll(/\s/g, ''));
+  expect(kept).toStrictEqual([expect.stringContaining('"library":""')]);
+});
+
 it('a conversation with every message converted has no such mark, and one with no time left writes no note', async () => {
   const { render } = rendering([]);
   const whole = await render(input);

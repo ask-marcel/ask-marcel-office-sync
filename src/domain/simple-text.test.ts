@@ -35,6 +35,19 @@ describe('the plain text of a message that takes too long to convert', () => {
     expect(plainTextOf('Tom &amp; Ann&nbsp;&#8211; &#x41;&#X42; &QUOT;x&quot; &bogus; &#9999999; &#1114111;')).toBe('Tom & Ann – AB "x" &bogus; &#9999999; \u{10FFFF}');
   });
 
+  it('each entity that has a name here gives its sign', () => {
+    const names = ['amp', 'apos', 'gt', 'hellip', 'laquo', 'ldquo', 'lsquo', 'mdash', 'ndash', 'quot', 'raquo', 'rdquo', 'rsquo'];
+
+    expect(plainTextOf(names.map((name) => `x&${name};`).join(''))).toBe('x&x\'x>x…x«x“x‘x—x–x"x»x”x’');
+    expect(plainTextOf('x&nbsp;y &lt;')).toBe(String.raw`x y \<`);
+  });
+
+  it('only the whole name of a tag counts: a header is text, and so is the head of a table', () => {
+    expect(plainTextOf('<header>Top</header><table><thead><tr><th>Bed</th></tr></thead></table>')).toBe('Top\nBed');
+    expect(plainTextOf('One<style>no</style>two')).toBe('One\ntwo');
+    expect(plainTextOf('x<thead>y<math>z<headline>u<subtitle>v')).toBe('xyzuv');
+  });
+
   it('a letter whose small form is longer moves no tag', () => {
     expect(plainTextOf('İİİ<STYLE>no</STYLE><p>İ</p>x')).toBe('İİİ\nİ\nx');
   });

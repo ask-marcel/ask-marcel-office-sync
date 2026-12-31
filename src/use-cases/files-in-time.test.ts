@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { DriveItem } from '../domain/drive-item.ts';
 import { emptyMailboxState, filesWait, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { MailboxState } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
@@ -33,15 +34,27 @@ const fileOf = (at: number, over: Partial<MailAttachmentSeed> = {}): MailAttachm
 });
 const FILES = Array.from({ length: 12 }, (_, at) => fileOf(at));
 
+const REPORT: DriveItem = {
+  id: 'i1',
+  name: 'Report.docx',
+  kind: 'file',
+  size: 10,
+  path: 'Report.docx',
+  lastModified: '2026-12-19T09:00:00Z',
+  cTag: 'c1',
+  webUrl: 'https://example.sharepoint.com/sites/g/Report.docx',
+};
+
 type Given = {
   readonly attachments?: ReadonlyArray<MailAttachmentSeed>;
   readonly mail?: Partial<MailMessage>;
   readonly links?: ReadonlyArray<LinkedFile>;
+  readonly items?: Readonly<Record<string, DriveItem>>;
   readonly isOverAtOnce?: boolean;
 };
 type Ran = { readonly calls: ReadonlyArray<string>; readonly drive: ReadonlyArray<string>; readonly state: MailboxState; readonly failed: ReadonlyArray<ReportEntry> };
 
-const runOnce = async (disk: KeptDisk, { attachments = FILES, mail = {}, links = [], isOverAtOnce = false }: Given = {}): Promise<Ran> => {
+const runOnce = async (disk: KeptDisk, { attachments = FILES, mail = {}, links = [], items, isOverAtOnce = false }: Given = {}): Promise<Ran> => {
   const clock = createRunClock();
   const message = mailOf('files', { hasAttachments: true, ...mail });
   const fake = createMailReaderFake({
@@ -59,7 +72,7 @@ const runOnce = async (disk: KeptDisk, { attachments = FILES, mail = {}, links =
       return fake.attachmentBytes(messageId, id);
     },
   };
-  const [logger, progress, drive, { files }] = [createLoggerFake(), createProgressFake(), createDriveReaderFake({}), disk];
+  const [logger, progress, drive, { files }] = [createLoggerFake(), createProgressFake(), createDriveReaderFake({ items }), disk];
   const renderThread = createRenderThread({
     ...{ progress, reader, drive, files, logger, clock },
     sourceName: 'Mailbox',
@@ -131,9 +144,11 @@ describe('a conversation whose files take longer than its time', () => {
     const disk = createKeptDisk();
     const links = [{ driveId: 'd1', itemId: 'i1', name: 'Report.docx', url: 'https://example.sharepoint.com/sites/g/Report.docx' }];
     const attachments = [fileOf(0, { name: 'Forwarded mail', kind: 'item' })];
-    const ran = await runOnce(disk, { attachments, links, isOverAtOnce: true });
+    const ran = await runOnce(disk, { attachments, links, items: { i1: REPORT }, isOverAtOnce: true });
 
     expect(ran.calls.filter((call) => call.startsWith('attachmentMarkdown'))).toStrictEqual([]);
+    // It asks what the document is, and does not fetch it.
+    expect(ran.drive).toStrictEqual(['item:i1']);
     expect(ran.failed.map(({ reason }) => reason)).toContain(WAITS);
     expect(filesWait(ran.state.retry[THREAD])).toBe(true);
   });

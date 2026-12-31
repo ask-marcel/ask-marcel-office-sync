@@ -132,6 +132,34 @@ describe('a conversation that takes long', () => {
     expect(links).toStrictEqual(ok([FILE]));
   });
 
+  it('looks for no files of a draft, and never keeps what a draft carries', async () => {
+    const mails = MAILS.map((mail, at) => (at === 1 ? { ...mail, isDraft: true } : mail));
+    const ran = await read({ mails });
+    const result = readOf(ran);
+    if (result?.kind === 'read') for (const id of ['big-001', 'big-001', 'big-000']) await result.reader.attachments(id);
+
+    expect(ran.said.filter((line) => line.includes('looking'))).toStrictEqual([1, 3, 4].map((at) => `Page changed: looking for the files of message ${at} of 4`));
+    expect(ran.asked.filter((call) => call.startsWith('attachments'))).toStrictEqual(['000', '002', '003', '001', '001'].map((at) => `attachments:big-${at}`));
+  });
+
+  it('looks for the files again only of a message whose links are not known', async () => {
+    const reader = {
+      bodies: { 'big-000': LINK, 'big-001': LINK },
+      links: { 'big-000': [FILE] },
+      unopened: { 'big-001': [{ name: 'x', error: { kind: 'throttled', message: 'busy' } as const }] },
+    };
+    const { disk } = await read({ reader });
+    const again = await read({ disk, reader });
+
+    expect(again.said).toStrictEqual(['Page changed: looking for the files of message 2 of 4']);
+  });
+
+  it('asks again for a list that Microsoft refused', async () => {
+    const { disk } = await read({ reader: { failAttachmentList: { kind: 'throttled', message: 'busy' } } });
+
+    expect((await read({ disk })).asked).toStrictEqual(MAILS.map(({ id }) => `attachments:${id}`));
+  });
+
   it('stops also between the lists of what its messages carry, and the note waits for them', async () => {
     const { disk } = await read({});
     for (const path of [...disk.written.keys()].filter((one) => one.endsWith('/.files.json'))) disk.written.delete(path);
