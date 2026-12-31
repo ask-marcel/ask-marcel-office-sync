@@ -186,9 +186,10 @@ const notPosted = async (context: ChannelContext, state: TeamState, post: Channe
 // the newest ones and the line of the report that says so.
 type Shown = { readonly post: ChannelPost; readonly markdown: string; readonly left: ReadonlyArray<ReportEntry>; readonly isSimple: boolean };
 
-const shownPost = (post: ChannelPost, read: string | PartOfPost, name: string): Shown => {
-  if (typeof read === 'string') return { post, markdown: read, left: [], isSimple: false };
-  const isSimple = isSimpleText(read);
+const partOf = (read: string | PartOfPost): PartOfPost => (typeof read === 'string' ? { text: read } : read);
+
+const shownPost = (post: ChannelPost, read: PartOfPost, name: string): Shown => {
+  const isSimple = read.simple !== undefined;
   const plain = read.simple === undefined ? [] : [simpleEntry(name, read.simple)];
   if (read.newestReplies === undefined) return { post, markdown: read.text, left: plain, isSimple };
   const held = withNewestReplies(post, read.newestReplies);
@@ -226,10 +227,8 @@ const posted = (context: ChannelContext, landed: Landed): Done => {
   };
 };
 
-const isSimpleText = (read: string | PartOfPost): boolean => typeof read !== 'string' && read.simple !== undefined;
-
 const heldAt = async (deps: SyncTeamDeps, aside: SetAside, before: PostRecord | undefined, file: string): Promise<string | undefined> =>
-  sameIgnoringCase(before?.file ?? '', file) ? heldInPlace(deps, aside) : undefined;
+  before !== undefined && sameIgnoringCase(before.file, file) ? heldInPlace(deps, aside) : undefined;
 
 // A version before that would not move aside, held open most often, would be lost to a write at its
 // own path, so the post waits for a run that can move it.
@@ -247,11 +246,12 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
     return { ...(await notPosted(context, state, post, title, NOTHING_ASIDE, markdown.error.message)), busy: isBusyKind(markdown.error.kind) };
   }
   const before = state.channels[channel.id]?.posts[post.id];
-  if (isTriedAgain(before, post) && isSimpleText(markdown.value)) return NOT_ASKED;
+  const read = partOf(markdown.value);
+  if (isTriedAgain(before, post) && read.simple !== undefined) return NOT_ASKED;
   const aside = await setAsideBefore(deps, before);
   const held = await heldAt(deps, aside, before, file);
   if (held !== undefined) return notPosted(context, state, post, title, aside, held);
-  const shown = shownPost(post, markdown.value, reportName(channel, title));
+  const shown = shownPost(post, read, reportName(channel, title));
   const written = await deps.files.writeText(
     file,
     renderPostDocument({

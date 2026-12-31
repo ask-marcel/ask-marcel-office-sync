@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { ChannelPost } from '../domain/channel-post.ts';
-import { parseTeamState } from '../domain/team-state.ts';
+import { emptyTeamState, parseTeamState } from '../domain/team-state.ts';
 import type { PostRecord, TeamState } from '../domain/team-state.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -10,6 +10,7 @@ import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createTeamReaderFake } from '../test-helpers/team-reader-fake.ts';
 import type { TeamReaderSeed } from '../test-helpers/team-reader-fake.ts';
 import type { SourceRun } from './sync-site.ts';
+import { dueSimple, isTriedAgain, simpleMark } from './simple-posts.ts';
 import { createSyncTeam } from './sync-team.ts';
 
 const CHANNEL = { id: 'c1', name: 'General' };
@@ -110,5 +111,50 @@ describe('a post of a team that has only its plain text', () => {
 
     expect([changed.record?.lastModified, changed.record?.simple]).toStrictEqual(['2026-12-03T08:00:00Z', undefined]);
     expect(await noteOf(files, changed)).toContain('### rendered p1');
+  });
+
+  it('is written when the try after a week brings the text with only the newest replies', async () => {
+    const { files, on } = start();
+    await on('2026-12-02', SLOW);
+    const later = await on('2026-12-09', { newestReplies: { p1: 1 } });
+
+    expect(later.record?.simple).toBeUndefined();
+    expect(await noteOf(files, later)).toContain('### rendered p1');
+  });
+
+  it.each([
+    ['its conversion takes too long again', SLOW],
+    ['it cannot be read', { failPosts: ['p1'] }],
+  ])('is named and counted as skipped when %s', async (_case, seed: TeamReaderSeed) => {
+    const { on } = start();
+    await on('2026-12-02', SLOW);
+    const { run } = await on('2026-12-09', seed);
+
+    expect(run.summary).toMatchObject({ converted: 0, skipped: 1, failed: 0 });
+    expect(run.notes.skipped).toStrictEqual([
+      {
+        path: 'General/Report',
+        reason: 'only the plain text is kept: its conversion takes too long, or it could not be read again. It is tried again after a week',
+      },
+    ]);
+  });
+});
+
+describe('the try of a post that has only its plain text', () => {
+  const record: PostRecord = { file: `${ROOT}/General/Report.md`, lastModified: MODIFIED, title: 'Report', from: 'Jane Doe', simple: { count: 1, day: '2026-12-02', library: '' } };
+
+  it('knows an installation that does not say the version of its library, and does not take it for a new one', () => {
+    const deps = { clock: createClockFake('2026-12-02T10:00:00.000Z') };
+    const state: TeamState = { ...emptyTeamState('t1', 'Contoso'), channels: { c1: { name: 'General', posts: { p1: record } } } };
+
+    expect(simpleMark(deps)).toStrictEqual({ count: 1, day: '2026-12-02', library: '' });
+    expect(dueSimple(deps, state, 'c1')).toStrictEqual([]);
+    expect(dueSimple({ ...deps, library: '1.0.0' }, state, 'c1')).toStrictEqual(['p1']);
+  });
+
+  it('is one only when nothing changed the post since', () => {
+    expect(isTriedAgain(record, POST)).toBe(true);
+    expect(isTriedAgain(record, { ...POST, lastModified: '2026-12-03T08:00:00Z' })).toBe(false);
+    expect(isTriedAgain(undefined, POST)).toBe(false);
   });
 });
