@@ -79,6 +79,7 @@ import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { SiteListPart, ToldLeftOut } from '../domain/site-list-part.ts';
+import { createLeftOutStore, leftOutRule } from '../use-cases/left-out-store.ts';
 import { createChosenStore } from '../use-cases/chosen-store.ts';
 import type { LookForNewDeps } from '../use-cases/look-for-new.ts';
 import { createLeaveOut, createLookForNew, createNewNow } from '../use-cases/look-for-new.ts';
@@ -627,6 +628,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       writeDown,
       refusedLinks,
       repairs,
+      leftOut: async () => leftOutRule(createLeftOutStore(files, config.kbRoot), logger),
     })
   );
   // A group inbox reads through its own commands but renders through the same path, so it gets the
