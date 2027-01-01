@@ -107,3 +107,18 @@ export const threadsOwedText = ({ threads, pending, retry }: Pick<MailboxState, 
     .filter(([threadId]) => !pending.includes(threadId) && retry[threadId] === undefined)
     .map(([threadId]) => threadId)
     .sort(compareText);
+
+// The thread with the mails left out that it does not hold yet, for a run in which the text of another mail was refused and the note
+// was not written: each of them is still listed. Undefined when there is none to add. A thread written before its mails were recorded
+// stays as it is, since a list of a few of its mails would pass for all of them.
+export const withListed = (thread: ThreadRecord, listed: ReadonlyArray<MessageRecord>): ThreadRecord | undefined => {
+  const { messages } = thread;
+  const added = listed.filter((mail) => messages?.some((held) => isSameMail(held, mail)) === false);
+  if (messages === undefined || added.length === 0) return undefined;
+  return {
+    ...thread,
+    messages: [...messages, ...added].toSorted((left, right) => compareText(left.received, right.received)),
+    messageIds: [...thread.messageIds, ...added.map(({ id }) => id)],
+    lastMessage: added.reduce((last, { received }) => (received > last ? received : last), thread.lastMessage),
+  };
+};
