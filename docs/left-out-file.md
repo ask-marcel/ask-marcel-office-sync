@@ -5,9 +5,10 @@ conversations the copy gets no text. What the command does is in
 [Mail in the copy](notes-mail.md#leave-out-a-sender-or-a-conversation). If you add a field or a value, change
 this document in the same commit.
 
-Only `ask-marcel-office-sync leave-out` writes this file. Do not change it. It writes the file in one step and holds
-no lock, so it also works while an update runs. Do not start two such commands at the same time: the
-second one can write over the entry of the first one.
+Only `ask-marcel-office-sync leave-out` writes this file. Do not change it. It writes the file in one step, and
+holds `kb/.left-out.lock` while it reads and writes it. So two such commands at the same moment both keep their
+entry. This lock is not the one of an update: the command also works while an update runs. When another
+`leave-out` holds the lock for more than five seconds, the command changes nothing and stops with exit code 4.
 
 ## The form
 
@@ -24,7 +25,7 @@ second one can write over the entry of the first one.
 | Field | Value |
 |---|---|
 | `kind` | `sender` or `conversation`. |
-| `address` | The address of the sender, in small letters. Only for `sender`. |
+| `address` | The address of the sender, in small letters. Only this same address counts (see Mail in the copy). Only for `sender`. |
 | `thread_id` | The id of the thread, as in the note and in `messages.jsonl`. Only for `conversation`. |
 | `subject` | The subject of the conversation on the day of the command, for a reader. It can be empty. Only for `conversation`. |
 | `since` | The day of the command, in the time zone of the knowledge base. |

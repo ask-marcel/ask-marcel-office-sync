@@ -28,6 +28,7 @@ kb/
   .chosen-sources.json            what you chose and is not in the copy yet (see Run)
   .left-out.json                  the senders and conversations whose text is not copied (see
                                   [Mail in the copy](notes-mail.md#leave-out-a-sender-or-a-conversation))
+  .left-out.lock                  the `leave-out` command that writes this list now; deleted at its end
   .new-sources.json               what is new for you in Microsoft 365 and is not copied, one look in 24 hours (see
                                   [Run](run.md#new-sources-that-are-not-copied))
   .reread-sources.json            the sources whose record was damaged and that are not read whole again yet
