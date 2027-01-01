@@ -513,12 +513,11 @@ const searchedBefore = async (deps: SyncMailboxDeps, input: SyncMailboxInput, { 
 
 // What no message of the sweep says. A folder renamed at the source changes the line under every message in it, and no delta says
 // so: renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form this one
-// writes, and a message with only its plain text is tried again after a week. A mail that was left out and is not any more gets its text.
-const threadsToWriteAgain = (deps: SyncMailboxDeps, { leftOut }: Ruled, before: MailboxState, now: MailboxState): ReadonlyArray<string> => [
+// writes, and a message with only its plain text is tried again after a week.
+const threadsToWriteAgain = (deps: SyncMailboxDeps, before: MailboxState, now: MailboxState): ReadonlyArray<string> => [
   ...threadsInFolders(now, renamedFolders(folderNames(before), folderNames(now))),
   ...threadsOfOlderForm(now),
   ...threadsToConvertAgain(now.threads, (mark) => isDueAgain(mark, deps.clock.nowIso(), deps.library ?? '')),
-  ...threadsOwedText(now, leftOut),
 ];
 
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
@@ -578,7 +577,7 @@ const sweepAndQueue = async (deps: SyncMailboxDeps, input: Ruled, work: SweepWor
   );
   const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since, askFirst }, statePath, {
     messages: swept.value.messages,
-    extra: [...threadsToWriteAgain(deps, input, before, swept.value.state), ...opened],
+    extra: [...threadsToWriteAgain(deps, before, swept.value.state), ...opened],
     removed,
   });
   // A run that goes on with a queue left the search for lost mail to the next one, so it does not say that all was read.
@@ -787,7 +786,7 @@ const dirtyOf = (state: MailboxState, messages: ReadonlyArray<MailMessage>, sinc
   return [...fresh, ...held];
 };
 
-const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, found: Found): Promise<Result<MailboxState, StepError>> => {
+const finishQueue = async (deps: SyncMailboxDeps, input: Ruled, state: MailboxState, statePath: string, found: Found): Promise<Result<MailboxState, StepError>> => {
   const dirty = askedAgain(state, dirtyOf(state, found.messages, input.since), found, input.since);
   deps.logger.info('mail.enumerated', { messages: found.messages.length, conversations: conversationsOf(found.messages, input.since).length, queued: dirty.length });
   // Each kept conversation is asked for here, so what is kept after this is only what is refused now.
@@ -799,9 +798,11 @@ const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state
   // write may find nothing left, which puts it aside, and a write that fails again leaves it given up.
   const onceMore = found.removed.filter((threadId) => triedOut(threadId) && !swept.includes(threadId));
   const fresh = [...swept, ...onceMore];
-  const titles = { ...recordedTitles(resolved, [...extra, ...onceMore]), ...titlesOf(resolved, dirty) };
+  // What an undo owes its text is no news, so it waits behind all that is new and all that waits already.
+  const owed = threadsOwedText(resolved, input.leftOut).filter((threadId) => !fresh.includes(threadId));
+  const titles = { ...recordedTitles(resolved, [...extra, ...onceMore, ...owed]), ...titlesOf(resolved, dirty) };
   const slow = await slowThreads(deps.files, mailboxRoot(deps.kbRoot));
-  const queue = { found: fresh, held: state.pending, failed: retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso())) };
+  const queue = { found: fresh, held: [...state.pending, ...owed], failed: retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso())) };
   const pending = inQueueOrder(queue, (threadId) => slow.has(threadId));
   const queued = withTitles(withPending(cleared(resolved, swept), pending), titles);
   // The folders said nothing, and the queue is on the disk already: the first conversation that ends saves the rest.
