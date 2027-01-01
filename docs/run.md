@@ -98,7 +98,7 @@ named run, a sync from the picker, `get`, `prune`) makes the file `kb/.sync.lock
 holds the process id, the start time and the command. The run deletes the file at its end, also
 after an error. A second run on the same knowledge base stops at once with exit code 4. Its message
 gives the process id, the command and the start time of the first run. A dry run makes no lock
-file and is not stopped by one. If the process in the file does not run any more (for example, the
+file and is not stopped by one. This is also so for `leave-out`, which writes only its own list. If the process in the file does not run any more (for example, the
 computer stopped), the next run takes the lock. It does this also when another program has that process
 id now: the file holds the start of the process too, and the run compares it. It compares only on the same
 computer and in the same container (`where` in the file: a short code, not the name of the computer). When

@@ -10,9 +10,21 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+You can leave out a sender or a conversation: the copy lists each new mail of them, without its text.
+
 ### Changes for callers
 
-None.
+None for a copy in which nothing is left out. When something is left out:
+
+- A line of `messages.jsonl` can have `left_out: true`, and a row of the change file `left_out_message_ids`. Such a mail has its sender,
+  subject and date, and no text. Do not read the note for it.
+
+### New
+
+- `ask-marcel-office-sync leave-out <address, thread id or mail id>` copies no text of new mail from this sender or of this conversation.
+  `--undo` copies it again and gets the texts that are missing. With nothing after it, the command shows the list. What is in the copy stays, and
+  nothing changes in Outlook. Refer to [docs/notes-mail.md](docs/notes-mail.md#leave-out-a-sender-or-a-conversation).
+- `kb/.left-out.json` holds the list. Refer to [docs/left-out-file.md](docs/left-out-file.md).
 
 ## 0.8.1 (2026-12-31)
 
