@@ -71,7 +71,8 @@ export const MOVE_MS = 15_000;
 export const LOOK_MS = 5000;
 export const LOOKS = 60;
 
-export const watchingMessage = (kbRoot: string): string => `Another computer or container left ${kbRoot}/${LOCK_FILE}. Looking for up to 5 minutes if it still runs...`;
+export const watchingMessage = (kbRoot: string, file: string = LOCK_FILE): string =>
+  `Another computer or container left ${kbRoot}/${file}. Looking for up to 5 minutes if it still runs...`;
 
 export const lostMessage = (kbRoot: string): string =>
   `This run stopped, because another run took over ${kbRoot} while this computer slept or did not answer. All that it saved stays. Run again later.`;

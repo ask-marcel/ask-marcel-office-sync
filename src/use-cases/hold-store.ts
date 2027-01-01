@@ -18,6 +18,8 @@ export type HoldStoreDeps = {
   readonly pid: number;
   readonly clock: Clock;
   readonly kbRoot: string;
+  // The name of the lock file, for what a person reads. Absent, it is the one of the whole store.
+  readonly file?: string;
 };
 
 // Another live process holds the store, or the lock file cannot be made at all.
@@ -26,9 +28,11 @@ export type StoreRefused = { readonly kind: 'held' | 'lock-failed'; readonly mes
 // Runs the work of one command while this process holds the store, and lets the store go after it.
 export type HoldStore = <T>(command: string, work: () => Promise<T>) => Promise<Result<T, StoreRefused>>;
 
+const pathOf = ({ kbRoot, file = LOCK_FILE }: HoldStoreDeps): string => `${kbRoot}/${file}`;
+
 type Taking = Result<void, StoreRefused>;
 
-const refusedBy = (deps: HoldStoreDeps, held: LockRecord): Taking => err({ kind: 'held', message: heldMessage(deps.kbRoot, held) });
+const refusedBy = (deps: HoldStoreDeps, held: LockRecord): Taking => err({ kind: 'held', message: heldMessage(deps.kbRoot, held, deps.file) });
 
 // Asked only when a process has the id, since the answer can take a second on Windows.
 const isGone = async (deps: HoldStoreDeps, held: LockRecord): Promise<boolean> => {
@@ -52,7 +56,7 @@ const lifeOf = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promis
 };
 
 const watch = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promise<Life> => {
-  deps.show?.(watchingMessage(deps.kbRoot));
+  deps.show?.(watchingMessage(deps.kbRoot, deps.file));
   const life = await lifeOf(deps, beat, text);
   deps.show?.('');
   return life;
@@ -76,7 +80,7 @@ const readHolder = async (deps: HoldStoreDeps, own: LockRecord): Promise<Found> 
 
 const create = async (deps: HoldStoreDeps, record: LockRecord): Promise<Result<boolean, StoreRefused>> => {
   const made = await deps.lock.create(lockText(record));
-  if (!made.ok) return err({ kind: 'lock-failed', message: `ask-marcel-office-sync cannot make ${deps.kbRoot}/${LOCK_FILE}: ${made.error.message}` });
+  if (!made.ok) return err({ kind: 'lock-failed', message: `ask-marcel-office-sync cannot make ${pathOf(deps)}: ${made.error.message}` });
   return ok(made.value === 'created');
 };
 
@@ -90,10 +94,10 @@ const take = async (deps: HoldStoreDeps, record: LockRecord, tried?: Tried): Pro
   if (made.value) return ok(undefined);
   const { text, holder } = await readHolder(deps, record);
   if (holder !== undefined) return refusedBy(deps, holder);
-  if (tried !== undefined) return err({ kind: 'held', message: tried.failure ?? `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
+  if (tried !== undefined) return err({ kind: 'held', message: tried.failure ?? `another process made ${pathOf(deps)} at the same moment` });
   if (text === undefined) return take(deps, record, {});
   const removed = await deps.lock.remove(text, record.mark?.where);
-  return take(deps, record, removed.ok ? {} : { failure: `ask-marcel-office-sync cannot take over ${deps.kbRoot}/${LOCK_FILE}: ${removed.error.message}` });
+  return take(deps, record, removed.ok ? {} : { failure: `ask-marcel-office-sync cannot take over ${pathOf(deps)}: ${removed.error.message}` });
 };
 
 // Only the lock that this process wrote goes. A process id is not enough: in another container, another run can have the same one.
