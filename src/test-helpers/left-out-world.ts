@@ -25,7 +25,7 @@ import { createProgressFake } from './progress-fake.ts';
 
 // A mailbox that runs again and again on one copy, with the real writing of a conversation: what the list of left-out mail does is
 // only to be seen in the notes, in the record, and in what was asked of Microsoft 365.
-const STATE = 'kb/Mailbox/.sync-state.json';
+export const STATE = 'kb/Mailbox/.sync-state.json';
 export const LIST = 'kb/.left-out.json';
 export const SENDER: LeftOutEntry = { kind: 'sender', address: 'wiki@contoso.com', since: '2027-01-01' };
 

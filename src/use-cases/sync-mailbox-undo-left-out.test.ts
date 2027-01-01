@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import type { LeftOutEntry } from '../domain/left-out-mail.ts';
 import type { MailReaderError } from './ports/mail-reader.ts';
-import { SENDER, createLeftOutWorld, wikiMail } from '../test-helpers/left-out-world.ts';
+import { serializeMailboxState, withPending } from '../domain/mail-state.ts';
+import { SENDER, STATE, createLeftOutWorld, wikiMail } from '../test-helpers/left-out-world.ts';
 import type { World } from '../test-helpers/left-out-world.ts';
 
 const m1 = wikiMail('m1');
@@ -31,6 +32,25 @@ describe('what is not left out any more', () => {
     expect(first.changes.map(({ newMessageIds }) => newMessageIds)).toEqual([['m4']]);
     expect(written(second.asked)).toStrictEqual([]);
     expect(Object.values(world.state().threads).flatMap(({ messages = [] }) => messages.map(({ preview }) => preview))).toEqual(['Opening of m1', 'Opening of m4']);
+  });
+
+  it('comes after the conversations that wait in the queue already, and after the new ones', async () => {
+    const world = await listedOnce();
+    await world.sync([m1, other], [other]);
+    const late = wikiMail('m5', { conversationId: 'conv-3' });
+    const waits = Object.entries(world.state().threads).flatMap(([threadId, { conversationIds }]) => (conversationIds.includes('conv-2') ? [threadId] : []));
+    world.files.written.set(STATE, serializeMailboxState(withPending(world.state(), waits)));
+    world.leaveOut();
+
+    expect(written((await world.sync([m1, other, late], [late])).asked)).toEqual(['body:m5', 'body:m4', 'body:m1']);
+  });
+
+  it('comes one time for a conversation that has a new mail too', async () => {
+    const world = await listedOnce();
+    world.leaveOut();
+    const m2 = wikiMail('m2');
+
+    expect(written((await world.sync([m1, m2, other], [m2, other])).asked).toSorted((a, b) => a.localeCompare(b))).toEqual(['body:m1', 'body:m2', 'body:m4']);
   });
 
   it('stays without text while something else leaves it out', async () => {
