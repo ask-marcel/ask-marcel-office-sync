@@ -1,7 +1,7 @@
 import type { Change, ChangeWhat, ChangeWho } from './change-row.ts';
 import type { ThreadRecord } from './mail-state.ts';
 import type { MessageRecord } from './message-record.ts';
-import { draftChanged, mailKey, readChanged, sameMarks } from './message-record.ts';
+import { draftChanged, isLeftOut, mailKey, readChanged, sameMarks } from './message-record.ts';
 import { compareText } from './utilities/compare-text.ts';
 
 // The rows of a source of threads: one for each thread a run wrote, keyed by the thread id, which
@@ -147,6 +147,11 @@ const moveOf = (threadId: string, { before, after }: Pair, paths: Pick<Change, '
   previousFolder: before.folder,
 });
 
+const leftOutOf = (added: ReadonlyArray<MessageRecord>): Pick<Change, 'leftOutMessageIds'> => {
+  const ids = added.filter(isLeftOut).map((held) => held.id);
+  return ids.length === 0 ? {} : { leftOutMessageIds: ids };
+};
+
 // The rows of a thread written: one for the thread when the write changed something besides a move,
 // then one for each mail that moved. None when the write changed none of its mails.
 export const threadChanges = (
@@ -175,6 +180,7 @@ export const threadChanges = (
             threadId,
             ...source.fields,
             newMessageIds: added.map((held) => held.id),
+            ...leftOutOf(added),
             removedMessageIds: removedIds,
             ...foldersOf(source, folder, before !== undefined && previous !== folder ? previous : null),
           },
