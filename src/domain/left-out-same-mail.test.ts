@@ -3,7 +3,7 @@ import { leavesOut, withListed } from './left-out-mail.ts';
 import type { LeftOutRule } from './left-out-mail.ts';
 import type { MailMessage } from './mail-message.ts';
 import type { ThreadRecord } from './mail-state.ts';
-import { messageRecordOf } from './message-record.ts';
+import { LEFT_OUT_PREVIEW, messageRecordOf } from './message-record.ts';
 import type { MessageRecord } from './message-record.ts';
 
 const rule: LeftOutRule = { entries: [{ kind: 'sender', address: 'wiki@contoso.com', since: '' }], isKnown: true };
@@ -64,4 +64,17 @@ it('a mail that the record holds, also under the id of before a move, is not add
   expect(withListed(held, [recordOf(mail({ id: 'moved', internetMessageId: '<a@contoso.com>' }))])).toBeUndefined();
   expect(withListed(held, [])).toBeUndefined();
   expect(withListed({ ...held, messages: undefined }, [recordOf(mail({ id: 'm2' }))])).toBeUndefined();
+});
+
+it('of two copies of one mail, as of a mail that you sent to yourself, each keeps its own state', () => {
+  const copies = threadOf(mail({ internetMessageId: '<a@contoso.com>' }), mail({ id: 'm2', internetMessageId: '<a@contoso.com>', preview: LEFT_OUT_PREVIEW }));
+
+  expect(leavesOut(rule, 't', copies, mail({ id: 'm1', internetMessageId: '<a@contoso.com>' }))).toBe(false);
+  expect(leavesOut(rule, 't', copies, mail({ id: 'm2', internetMessageId: '<a@contoso.com>' }))).toBe(true);
+});
+
+it('in a thread of many mails, one that the record holds by its id is not added again, whatever changed on it', () => {
+  const held = threadOf(mail(), mail({ id: 'm2', received: '2027-01-04T09:00:00Z' }));
+
+  expect(withListed(held, [recordOf(mail({ id: 'm2', received: '2027-01-04T09:00:00Z', subject: 'New subject' }))])).toBeUndefined();
 });

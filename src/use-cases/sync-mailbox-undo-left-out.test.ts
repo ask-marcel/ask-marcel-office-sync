@@ -45,12 +45,12 @@ describe('what is not left out any more', () => {
     expect(written((await world.sync([m1, other, late], [late])).asked)).toEqual(['body:m5', 'body:m4', 'body:m1']);
   });
 
-  it('comes one time for a conversation that has a new mail too', async () => {
+  it('comes one time for a conversation that has a new mail too, in the turn of the new mail', async () => {
     const world = await listedOnce();
     world.leaveOut();
     const m2 = wikiMail('m2');
 
-    expect(written((await world.sync([m1, m2, other], [m2, other])).asked).toSorted((a, b) => a.localeCompare(b))).toEqual(['body:m1', 'body:m2', 'body:m4']);
+    expect(written((await world.sync([m1, m2, other], [m2, other])).asked)).toEqual(['body:m1', 'body:m2', 'body:m4']);
   });
 
   it('stays without text while something else leaves it out', async () => {
