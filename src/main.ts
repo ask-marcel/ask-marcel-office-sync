@@ -4,6 +4,7 @@ import { version } from '../package.json';
 import { buildDeps } from './composition/build-deps.ts';
 import type { BuiltDeps } from './composition/build-deps.ts';
 import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_LOCKED, EXIT_STOPPED, exitCodeOf, exitCodeOfGet, pruneExitCode } from './composition/exit-code.ts';
+import { runLeaveOut } from './composition/leave-out.ts';
 import { preparePrune } from './composition/prune-plan.ts';
 import type { PreparedPrune } from './composition/prune-plan.ts';
 import { dayIn } from './domain/zoned-day.ts';
@@ -60,6 +61,13 @@ const stopAsHeld = (message: string): void => {
   process.exit(EXIT_LOCKED);
 };
 
+const leaveOut = async (options: Options, input: ConfigInput): Promise<number> => {
+  const { kbRoot, timezone } = await readKeptConfig(input, createBunFiles());
+  const { text, code } = await runLeaveOut({ files: createBunFiles(), clock: createSystemClock(), kbRoot, timezone }, options);
+  printLine(text);
+  return code;
+};
+
 const run = async (): Promise<number> => {
   const options = parseOptions(process.argv.slice(2));
   if (!options.ok) {
@@ -94,6 +102,7 @@ const run = async (): Promise<number> => {
     printLine(rootRefusal);
     return EXIT_BAD_OPTIONS;
   }
+  if (options.value.command === 'leave-out') return leaveOut(options.value, input);
   // A dry run writes nothing, so it moves no file and no lock stops it.
   const command = lockCommand(options.value);
   if (command === undefined) return (await start(options, input)).code;

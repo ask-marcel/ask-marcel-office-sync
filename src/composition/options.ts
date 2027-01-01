@@ -4,6 +4,8 @@ import { SINCE_DAYS_SHAPE, SINCE_SHAPE, parseSince, parseSinceDays } from '../do
 import { parseGetTarget } from '../domain/get-target.ts';
 import type { GetTarget } from '../domain/get-target.ts';
 import { err, ok } from '../domain/result.ts';
+import { parseLeaveOutWord } from '../domain/leave-out-word.ts';
+import type { LeaveOutWord } from '../domain/leave-out-word.ts';
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import type { WholeKind } from '../use-cases/run-sync.ts';
 import { SOURCE_KINDS_SHAPE, parseSourceKinds } from '../domain/update-scope.ts';
@@ -12,12 +14,15 @@ import { PRUNE_DAYS_SHAPE, PRUNE_KINDS_SHAPE, parsePruneDays, parsePruneKinds } 
 import type { PruneKind } from '../domain/prune-settings.ts';
 import { givenTwice, holdsOnePlace } from './given-twice.ts';
 
-export type Command = 'sync' | 'update' | 'get' | 'prune';
+export type Command = 'sync' | 'update' | 'get' | 'prune' | 'leave-out';
 
 export type Options = {
   readonly command: Command;
   // The one thing `get` was asked for: a file by its address, or a mail by its id or its address.
   readonly target?: GetTarget;
+  // The sender or the conversation that `leave-out` was given, and whether it takes it out of the list. Absent: it shows the list.
+  readonly leaveOut?: LeaveOutWord;
+  readonly undo?: boolean;
   readonly siteId?: string;
   readonly siteUrl?: string;
   readonly groupId?: string;
@@ -298,6 +303,7 @@ const withValue = (options: Options, flag: string, value: string): Result<Option
 const FLAGS: ReadonlyMap<string, Partial<Options>> = new Map<string, Partial<Options>>([
   ['--dry-run', { dryRun: true }],
   ['--delete-unknown', { deleteUnknown: true }],
+  ['--undo', { undo: true }],
   ['--refresh', { refresh: true }],
   ['--mailbox', { mailbox: true }],
   ['--people', { people: true }],
@@ -331,10 +337,18 @@ const withTarget = (options: Options, token: string): Result<Options, OptionsErr
 
 const takesTarget = (options: Options): boolean => options.command === 'get' && options.target === undefined;
 
-const COMMANDS: ReadonlySet<string> = new Set<Command>(['sync', 'update', 'get', 'prune']);
+const LEAVE_OUT_TAKES = 'the address of a sender, the thread_id of a conversation, or the id of one of its mails';
+
+const withLeaveOut = (options: Options, token: string): Result<Options, OptionsError> => {
+  const word = parseLeaveOutWord(token);
+  return word === undefined ? err({ kind: 'bad-option', message: `leave-out expects ${LEAVE_OUT_TAKES}, got: ${token}` }) : ok({ ...options, leaveOut: word });
+};
+
+const COMMANDS: ReadonlySet<string> = new Set<Command>(['sync', 'update', 'get', 'prune', 'leave-out']);
 
 const parseWord = (options: Options, token: string): Result<Options, OptionsError> => {
   if (COMMANDS.has(token)) return ok({ ...options, command: token as Command });
+  if (options.command === 'leave-out' && options.leaveOut === undefined) return withLeaveOut(options, token);
   return takesTarget(options) ? withTarget(options, token) : err({ kind: 'bad-option', message: `unexpected argument: ${token}` });
 };
 
@@ -388,6 +402,16 @@ const checkedPrune = (options: Options, named: ReadonlyArray<string>): Result<Op
   return unused === undefined ? ok(options) : err({ kind: 'bad-option', message: `${unused} does not work with prune` });
 };
 
+const LEAVE_OUT_FLAGS: ReadonlySet<string> = new Set(['--undo', '--out', '--help', '-h']);
+
+// It changes one list and reads no source.
+const checkedLeaveOut = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
+  const unused = named.find((token) => token.startsWith('-') && !LEAVE_OUT_FLAGS.has(token));
+  if (unused !== undefined) return err({ kind: 'bad-option', message: `${unused} does not work with leave-out` });
+  const isUndoOfNothing = options.undo === true && options.leaveOut === undefined && !options.help;
+  return isUndoOfNothing ? err({ kind: 'bad-option', message: `leave-out --undo expects ${LEAVE_OUT_TAKES}` }) : ok(options);
+};
+
 // What a sync leaves out and keeps is kept with the number, so it needs a number in the same command.
 const checkedPruneKeep = (options: Options): Result<Options, OptionsError> => {
   if (typeof options.pruneOlderThan === 'number') return ok(options);
@@ -398,6 +422,8 @@ const checkedPruneKeep = (options: Options): Result<Options, OptionsError> => {
 const checkedCommand = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
   if (options.olderThan !== undefined && options.command !== 'prune') return err({ kind: 'bad-option', message: '--older-than works only with prune' });
   if (options.deleteUnknown === true && options.command !== 'prune') return err({ kind: 'bad-option', message: '--delete-unknown works only with prune' });
+  if (options.command === 'leave-out') return checkedLeaveOut(options, named);
+  if (options.undo === true) return err({ kind: 'bad-option', message: '--undo works only with leave-out' });
   if (options.command === 'prune') return checkedPrune(options, named);
   return options.command === 'get' ? checkedGet(options, named) : checkedPruneKeep(options);
 };
@@ -432,8 +458,9 @@ export const timeLimitOf = ({ command, timeLimitMinutes }: Options, isTerminal: 
 export const asksMailAlone = ({ scope }: Options): boolean => scope?.only !== undefined && scope.only.every((kind) => kind === 'mailbox');
 
 // The command a run that writes holds the knowledge base under. A dry run writes nothing, so it
-// takes no lock and can run beside another ask-marcel-office-sync.
-export const lockCommand = (options: Options): Command | undefined => (options.dryRun ? undefined : options.command);
+// takes no lock and can run beside another ask-marcel-office-sync. So does `leave-out`, which writes one list of its own in one step: a
+// person need not wait for the end of an update.
+export const lockCommand = (options: Options): Command | undefined => (options.dryRun || options.command === 'leave-out' ? undefined : options.command);
 
 export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, OptionsError> => {
   let options = DEFAULTS;
@@ -458,12 +485,17 @@ export const USAGE = [
   'Usage: ask-marcel-office-sync [update] [options]',
   '       ask-marcel-office-sync get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
   '       ask-marcel-office-sync prune --older-than <days> [--dry-run] [--delete-unknown] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
+  '       ask-marcel-office-sync leave-out [--undo] [<address, thread id or mail id>] [--out <folder>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
   '                      the address of one file on SharePoint or OneDrive, or the id, the',
   '                      Message-ID or the Outlook address of a mail (the whole conversation),',
   '                      or the path of a file on the disk (read with no sign-in)',
+  '  leave-out <address|id>',
+  '                      copy no text of new mail from this sender, or of this conversation: each new mail is still listed',
+  '                      with its sender, subject and date. With nothing after it: show what is left out',
+  '  --undo              with leave-out: copy it again, also the texts that are missing',
   '  --site-id <id>      sync this site without showing the picker',
   '  --site-url <url>    sync the site at this address (for sites the search index misses)',
   '  --drive-id <id>     sync only this library; repeat for several',
