@@ -9,6 +9,8 @@ Only `ask-marcel-office-sync leave-out` writes this file. Do not change it. It w
 holds `kb/.left-out.lock` while it reads and writes it. So two such commands at the same moment both keep their
 entry. This lock is not the one of an update: the command also works while an update runs. When another
 `leave-out` holds the lock for more than five seconds, the command changes nothing and stops with exit code 4.
+A lock that another computer or container left can make the command wait for up to five minutes, and it says so on the
+screen.
 
 ## The form
 
