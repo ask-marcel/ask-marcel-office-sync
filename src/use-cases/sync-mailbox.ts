@@ -11,7 +11,7 @@ import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import { marksOf } from '../domain/message-record.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { attachmentRows, linkRows, mailboxIndexPage, messageRows, renderJsonl, threadRows } from '../domain/mail-meta.ts';
-import { NOTHING_LEFT_OUT, leavesOut, threadsOwedText } from '../domain/left-out-mail.ts';
+import { NOTHING_LEFT_OUT, leavesOut, threadsOwedText, withListed } from '../domain/left-out-mail.ts';
 import type { LeftOutRule } from '../domain/left-out-mail.ts';
 import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
@@ -99,7 +99,7 @@ import { folderTree } from './mail-folder-tree.ts';
 import type { FolderTree } from './mail-folder-tree.ts';
 import { searchLostMail } from './search-lost-mail.ts';
 import type { Searched } from './search-lost-mail.ts';
-import type { RenderThread, RenderedThread } from './render-thread.ts';
+import type { RenderThread, RenderedThread, ThreadRefused } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
 import type { FoldersOnDisk } from './thread-folders.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -924,14 +924,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: Ruled, state: MailboxStat
     });
   const rendered = await tried(deps.lastTries, outOfTries(state.retry[threadId]), render, busyThread);
   if (rendered === undefined) return NOT_ASKED;
-  if (!rendered.ok) {
-    deps.logger.warn('thread.failed', { cause: rendered.error.kind });
-    const record = failedThread(state.retry[threadId], rendered.error.message, dayOfRun(deps.clock.nowIso()));
-    // The ledger's own list names a thread that has run out of tries, so reporting it here as well
-    // would print it twice under headings promising opposite things.
-    const notes = outOfTries(record) ? {} : { failed: [{ path: reportedAs(state.titles, threadId), reason: rendered.error.message }] };
-    return { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
-  }
+  if (!rendered.ok) return refusedThread(deps, state, threadId, rendered.error);
   if (rendered.value.kind === 'empty') return emptied(deps, state, threadId);
   if (rendered.value.kind === 'unfinished') return unfinished(deps, state, threadId, rendered.value);
   // What the write before held and this one did not write again: a file of a message gone, or a name
@@ -943,6 +936,25 @@ const renderOne = async (deps: SyncMailboxDeps, input: Ruled, state: MailboxStat
     ...done,
     changes: threadChanges(MAILBOX_SOURCE, threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses),
     refusedLinks: rendered.value.thread.refusedLinks ?? [],
+  };
+};
+
+// A thread that could not be read keeps its note, and the record gets the new mails that need no text.
+const refusedThread = (deps: SyncMailboxDeps, state: MailboxState, threadId: string, { kind, message, listed = [] }: ThreadRefused): Rendered => {
+  deps.logger.warn('thread.failed', { cause: kind });
+  const record = failedThread(state.retry[threadId], message, dayOfRun(deps.clock.nowIso()));
+  // The ledger's own list names a thread that has run out of tries, so reporting it here as well
+  // would print it twice under headings promising opposite things.
+  const notes = outOfTries(record) ? {} : { failed: [{ path: reportedAs(state.titles, threadId), reason: message }] };
+  const before = state.threads[threadId];
+  const after = before === undefined ? undefined : withListed(before, listed);
+  const failed: Rendered = { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
+  if (after === undefined) return failed;
+  return {
+    ...failed,
+    // Not `withThread`, which says that the note was written in the form of today.
+    apply: (carried) => withRetry({ ...carried, threads: { ...carried.threads, [threadId]: after } }, threadId, record),
+    changes: threadChanges(MAILBOX_SOURCE, threadId, before, after, state.ownAddresses),
   };
 };
 

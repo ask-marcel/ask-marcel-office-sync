@@ -129,10 +129,13 @@ export type RenderThreadOutcome =
   // Its time in this run was over (`isOver`). Nothing is written, and what was read is kept for the next run.
   | { readonly kind: 'unfinished'; readonly read: number; readonly total: number };
 
-export type RenderThread = (input: RenderThreadInput) => Promise<Result<RenderThreadOutcome, MailReaderError>>;
+// Nothing was written. `listed`: the mails of the conversation that the person left out, which need nothing that was refused.
+export type ThreadRefused = MailReaderError & { readonly listed?: ReadonlyArray<MessageRecord> };
+
+export type RenderThread = (input: RenderThreadInput) => Promise<Result<RenderThreadOutcome, ThreadRefused>>;
 
 // Whether Microsoft is busy or does not answer, for the whole thread or for a file of it.
-export const busyThread = (rendered: Result<RenderThreadOutcome, MailReaderError>): boolean => {
+export const busyThread = (rendered: Result<RenderThreadOutcome, ThreadRefused>): boolean => {
   if (!rendered.ok) return isBusyKind(rendered.error.kind);
   if (rendered.value.kind !== 'rendered') return false;
   const { filesFailed, listBusy } = rendered.value.thread;
@@ -212,7 +215,7 @@ export const createRenderThread = (deps: RenderThreadDeps): RenderThread => {
     const last = alive[alive.length - 1] ?? first;
     const listed = new Map(alive.filter((message) => input.leavesOut?.(message) === true).map((message) => [message.id, listedOnly(message)]));
     const read = await readMessages(deps, input, alive.filter((message) => !listed.has(message.id)).map(asCopied));
-    if (!read.ok) return read;
+    if (!read.ok) return err({ ...read.error, listed: messageRecords(input, [...listed.values()], {}, []) });
     if (read.value.kind === 'unfinished') return ok(read.value);
     const { reader, simple } = read.value;
     const parts = inOrder(alive, [...read.value.parts, ...listed.values()]);
