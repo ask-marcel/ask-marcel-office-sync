@@ -212,8 +212,8 @@ Good to know:
 - `ask-marcel-office-sync get` fetches such a mail with its whole text when you ask for it.
 - `--undo` copies the text of new mail again. The next updates also get the texts that are missing, after the new mail and
   after what waits already, and within the same limits as for each other conversation. They give no row in the change file.
-  A conversation that was given up after three refused tries gets no such text by an undo: it comes when a new mail arrives in
-  that conversation.
+  A conversation that was given up after three refused tries is tried one time a day (the day is in UTC), so its missing text
+  can come a day later. A new mail in that conversation brings it sooner.
 - When the record of the mailbox (`.sync-state.json`) is lost, the whole copy is made again, and then the older mail of a
   sender that you left out has no text either.
 - It works for your mailbox only, not for a group inbox.
