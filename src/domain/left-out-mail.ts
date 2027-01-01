@@ -1,9 +1,10 @@
 import type { MailMessage } from './mail-message.ts';
-import type { ThreadRecord } from './mail-state.ts';
+import type { MailboxState, ThreadRecord } from './mail-state.ts';
 import { isLeftOut, mailKey } from './message-record.ts';
 import type { MessageRecord } from './message-record.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
+import { compareText } from './utilities/compare-text.ts';
 import { parseJson } from './utilities/parse-json.ts';
 
 // The senders and the conversations of which the person wants no text in the copy. Each new mail of them stays listed with its
@@ -88,3 +89,12 @@ export const leavesOut = (rule: LeftOutRule, threadId: string, before: ThreadRec
   if (held === 'text') return false;
   return rule.isKnown ? isCovered(rule, threadId, message) : held === 'no-text';
 };
+
+// The threads with a mail that has no text and that nothing leaves out any more, by key. One that waits already, or that failed
+// before, has its turn and its count of tries.
+export const threadsOwedText = ({ threads, pending, retry }: Pick<MailboxState, 'threads' | 'pending' | 'retry'>, rule: LeftOutRule): ReadonlyArray<string> =>
+  Object.entries(threads)
+    .filter(([threadId, { messages = [] }]) => rule.isKnown && messages.some((message) => isLeftOut(message) && !isCovered(rule, threadId, message)))
+    .filter(([threadId]) => !pending.includes(threadId) && retry[threadId] === undefined)
+    .map(([threadId]) => threadId)
+    .sort(compareText);

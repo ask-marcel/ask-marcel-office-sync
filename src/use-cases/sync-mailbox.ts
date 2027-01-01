@@ -11,7 +11,7 @@ import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import { marksOf } from '../domain/message-record.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { attachmentRows, linkRows, mailboxIndexPage, messageRows, renderJsonl, threadRows } from '../domain/mail-meta.ts';
-import { NOTHING_LEFT_OUT, leavesOut } from '../domain/left-out-mail.ts';
+import { NOTHING_LEFT_OUT, leavesOut, threadsOwedText } from '../domain/left-out-mail.ts';
 import type { LeftOutRule } from '../domain/left-out-mail.ts';
 import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
@@ -513,11 +513,12 @@ const searchedBefore = async (deps: SyncMailboxDeps, input: SyncMailboxInput, { 
 
 // What no message of the sweep says. A folder renamed at the source changes the line under every message in it, and no delta says
 // so: renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form this one
-// writes, and a message with only its plain text is tried again after a week.
-const threadsToWriteAgain = (deps: SyncMailboxDeps, before: MailboxState, now: MailboxState): ReadonlyArray<string> => [
+// writes, and a message with only its plain text is tried again after a week. A mail that was left out and is not any more gets its text.
+const threadsToWriteAgain = (deps: SyncMailboxDeps, { leftOut }: Ruled, before: MailboxState, now: MailboxState): ReadonlyArray<string> => [
   ...threadsInFolders(now, renamedFolders(folderNames(before), folderNames(now))),
   ...threadsOfOlderForm(now),
   ...threadsToConvertAgain(now.threads, (mark) => isDueAgain(mark, deps.clock.nowIso(), deps.library ?? '')),
+  ...threadsOwedText(now, leftOut),
 ];
 
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
@@ -554,7 +555,7 @@ type SweepWork = {
   readonly searched: Searched;
 };
 
-const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, work: SweepWork): Promise<Result<Searched, StepError>> => {
+const sweepAndQueue = async (deps: SyncMailboxDeps, input: Ruled, work: SweepWork): Promise<Result<Searched, StepError>> => {
   const { before, folders, statePath, resumes, opened, searched } = work;
   deps.progress.start(folders.swept.length, SWEEPING);
   // A conversation whose thread is not known yet waits too, though the queue is empty: it needs time for its headers.
@@ -577,7 +578,7 @@ const sweepAndQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, wor
   );
   const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since, askFirst }, statePath, {
     messages: swept.value.messages,
-    extra: [...threadsToWriteAgain(deps, before, swept.value.state), ...opened],
+    extra: [...threadsToWriteAgain(deps, input, before, swept.value.state), ...opened],
     removed,
   });
   // A run that goes on with a queue left the search for lost mail to the next one, so it does not say that all was read.
