@@ -43,6 +43,12 @@ export type MessageRecord = MessageMarks & {
   readonly quotedWords?: number;
 };
 
+// The preview of a mail of which the person wants no text in the copy (`left-out-mail.ts`). It is how the record knows such a mail: an
+// older version of this tool keeps it, where it drops a field that it does not know.
+export const LEFT_OUT_PREVIEW = '(left out: text not copied)';
+
+export const isLeftOut = ({ preview }: Pick<MessageRecord, 'preview'>): boolean => preview === LEFT_OUT_PREVIEW;
+
 // What the thread's render knows of a message beyond the message itself.
 export type Carried = { readonly folder: string; readonly attachments: ReadonlyArray<string>; readonly linked: ReadonlyArray<string> };
 
@@ -77,6 +83,9 @@ export const draftChanged = (before: Pick<MessageRecord, 'draft' | 'modified'>, 
 // The opening words as one line a search can match: the address the sender sent rather than
 // Outlook's wrapper around it, and each run of white space one space.
 const previewOf = (text: string): string => unwrapSafelinks(text).replaceAll(/\s+/g, ' ').trim();
+
+// A mail of which the text is copied, whatever its first words are: the words that stand for a mail left out say nothing of it.
+export const asCopied = (message: MailMessage): MailMessage => (isLeftOut({ preview: previewOf(message.preview ?? '') }) ? { ...message, preview: '' } : message);
 
 export const messageRecordOf = (message: MailMessage, carried: Carried): MessageRecord => ({
   id: message.id,

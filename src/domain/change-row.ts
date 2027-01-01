@@ -47,6 +47,8 @@ export type Change = {
   // The Graph id of a mail that moved, in the folder it is in now.
   readonly messageId?: string;
   readonly newMessageIds?: ReadonlyArray<string>;
+  // Those of the new mails whose text is not copied, since the person left them out. Absent when there is none.
+  readonly leftOutMessageIds?: ReadonlyArray<string>;
   readonly removedMessageIds?: ReadonlyArray<string>;
   readonly folder?: string | null;
   readonly previousFolder?: string | null;
@@ -85,6 +87,7 @@ const SPECIFIC: ReadonlyArray<readonly [keyof Change, string]> = [
   ['threadId', 'thread_id'],
   ['messageId', 'message_id'],
   ['newMessageIds', 'new_message_ids'],
+  ['leftOutMessageIds', 'left_out_message_ids'],
   ['removedMessageIds', 'removed_message_ids'],
   ['folder', 'folder'],
   ['previousFolder', 'previous_folder'],

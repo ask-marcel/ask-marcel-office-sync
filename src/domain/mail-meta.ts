@@ -6,6 +6,7 @@ import type { Correspondent } from './mail-message.ts';
 import { flagWord } from './mail-message.ts';
 import { MAILBOX_NAME } from './mail-state.ts';
 import type { MailboxState, ThreadRecord } from './mail-state.ts';
+import { isLeftOut } from './message-record.ts';
 import type { MessageRecord } from './message-record.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { timeIn } from './zoned-day.ts';
@@ -105,6 +106,8 @@ export type MessageRow = {
   // Null for a message recorded before the read state was kept.
   readonly is_read: boolean | null;
   readonly web_link: string;
+  // Only for a mail that the person left out: its text, its links and its files are not in the copy.
+  readonly left_out?: true;
   // Last, and only for a message whose words were counted: absent says that nobody knows, 0 that the
   // message quotes nothing.
   readonly quoted_words?: number;
@@ -158,6 +161,7 @@ const messageRow = (message: MessageRecord, placed: Placed, own: ReadonlySet<str
   internet_message_id: message.internetMessageId,
   is_read: message.isRead ?? null,
   web_link: message.webLink ?? '',
+  ...(isLeftOut(message) ? { left_out: true as const } : {}),
   ...(message.quotedWords === undefined ? {} : { quoted_words: message.quotedWords }),
 });
 
