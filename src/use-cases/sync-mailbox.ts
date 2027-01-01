@@ -1,3 +1,4 @@
+import { LIST_UNREAD } from './left-out-store.ts';
 import { cutShortNotes } from '../domain/page-twice.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { folderRoles } from '../domain/folder-role.ts';
@@ -10,6 +11,8 @@ import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import { marksOf } from '../domain/message-record.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { attachmentRows, linkRows, mailboxIndexPage, messageRows, renderJsonl, threadRows } from '../domain/mail-meta.ts';
+import { NOTHING_LEFT_OUT, leavesOut } from '../domain/left-out-mail.ts';
+import type { LeftOutRule } from '../domain/left-out-mail.ts';
 import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
@@ -144,6 +147,8 @@ export type SyncMailboxDeps = {
   readonly refusedLinks?: RefusedLinksDeps;
   // Which notes a one-time repair writes again, and which texts of them are safe. Absent, none.
   readonly repairs?: Repairs;
+  // The senders and the conversations of which no text is copied, read one time in a run. Absent, there is none.
+  readonly leftOut?: () => Promise<LeftOutRule>;
   // What takes away what was kept of a slow conversation (`kept-messages.ts`), and the version of the library.
   readonly forget?: RemoveFolder;
   readonly library?: string;
@@ -162,6 +167,9 @@ export type SyncMailboxInput = RunFiles & {
   // returned rather than to the sweep itself: Outlook's delta does not narrow by date.
   readonly since?: string;
 };
+
+// The input of a run, with what the person left out.
+type Ruled = SyncMailboxInput & { readonly leftOut: LeftOutRule };
 
 export type SyncMailbox = (input: SyncMailboxInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -515,13 +523,7 @@ const threadsToWriteAgain = (deps: SyncMailboxDeps, before: MailboxState, now: M
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
 // have seen everything up to here", so storing one before its messages are queued would lose them
 // for good. A sweep stopped halfway therefore costs a full re-sweep, which is the safe direction.
-const queueWork = async (
-  deps: SyncMailboxDeps,
-  input: SyncMailboxInput,
-  state: MailboxState,
-  statePath: string,
-  opened: ReadonlyArray<string>
-): Promise<Result<Searched, StepError>> => {
+const queueWork = async (deps: SyncMailboxDeps, input: Ruled, state: MailboxState, statePath: string, opened: ReadonlyArray<string>): Promise<Result<Searched, StepError>> => {
   // A queue that an earlier run left keeps no new mail from the copy: the folders are read all the same. That adds nothing to the
   // counter, which is for the conversations of the queue.
   const resumes = state.pending.length > 0;
@@ -893,7 +895,7 @@ const unfinished = (deps: SyncMailboxDeps, { titles }: MailboxState, threadId: s
 
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
 // so a whole window's results fold onto the state in order, after the parallel renders.
-const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, threadId: string, shown: string, onDisk: FoldersOnDisk): Promise<Rendered> => {
+const renderOne = async (deps: SyncMailboxDeps, input: Ruled, state: MailboxState, threadId: string, shown: string, onDisk: FoldersOnDisk): Promise<Rendered> => {
   if (input.time?.isOver() === true) return OUT_OF_TIME;
   const held = conversationsInThread(state, threadId);
   const first = held[0];
@@ -915,6 +917,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
       linked: state.linked,
       attachments: state.attachments,
       folders: folderNames(state),
+      leavesOut: (message) => leavesOut(input.leftOut, threadId, state.threads[threadId], message),
       isOver: input.time?.ofThread(),
       goesOn: filesWait(state.retry[threadId]),
     });
@@ -1015,7 +1018,8 @@ const recordThread = (
 
 export const createSyncMailbox =
   (deps: SyncMailboxDeps): SyncMailbox =>
-  async (input) => {
+  async (asked) => {
+    const input: Ruled = { ...asked, leftOut: (await deps.leftOut?.()) ?? NOTHING_LEFT_OUT };
     const statePath = mailStatePath(deps.kbRoot);
     const held = await loadState(deps, statePath);
     if (!held.ok) return held;
@@ -1091,13 +1095,13 @@ const unresolvedFor = (state: MailboxState, isFor: (reason: string) => boolean):
 
 const drainQueue = async (
   deps: SyncMailboxDeps,
-  input: SyncMailboxInput,
+  input: Ruled,
   { state, found, whole, refused: folders, isSwept }: Searched,
   statePath: string,
   refusedLinks: RefusedLinks
 ): Promise<Result<SourceRun, StepError>> => {
   let current = state;
-  const refused = [...folders, ...unresolvedNotes(unresolvedFor(state, (reason) => reason !== TIME_OVER))];
+  const refused = [...(input.leftOut.isKnown ? [] : [LIST_UNREAD]), ...folders, ...unresolvedNotes(unresolvedFor(state, (reason) => reason !== TIME_OVER))];
   let summary: RunSummary = { ...EMPTY, failed: refused.length };
   let notes: RunNotes = { ...NO_NOTES, failed: refused };
   let unsaved: Result<never, StepError> | undefined;
