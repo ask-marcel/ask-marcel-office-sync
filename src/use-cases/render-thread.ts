@@ -2,7 +2,7 @@ import { relative as pathBetween } from 'node:path/posix';
 import type { DocumentStamp } from '../domain/kb-document.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
-import { messageRecordOf } from '../domain/message-record.ts';
+import { LEFT_OUT_PREVIEW, asCopied, isLeftOut, messageRecordOf } from '../domain/message-record.ts';
 import { quotedWordsOf } from '../domain/quoted-part.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
 import { inKeyOrder } from '../domain/mail-state.ts';
@@ -101,6 +101,8 @@ export type RenderThreadInput = {
   readonly isOver?: () => boolean;
   // The write before had no time for all the files: those that it stored are not fetched again.
   readonly goesOn?: boolean;
+  // Which mails are written without their text, since the person left them out. Absent, none is.
+  readonly leavesOut?: (message: MailMessage) => boolean;
   // The name of each mail folder by its id, so each message says where it sits. Absent for a group
   // inbox, which has no folders.
   readonly folders?: Readonly<Record<string, string>>;
@@ -208,13 +210,27 @@ export const createRenderThread = (deps: RenderThreadDeps): RenderThread => {
     // same thing in two ways and neither way could be wrong on its own. `first` stands in for the
     // case the compiler insists on and nothing can reach.
     const last = alive[alive.length - 1] ?? first;
-    const read = await readMessages(deps, input, alive);
+    const listed = new Map(alive.filter((message) => input.leavesOut?.(message) === true).map((message) => [message.id, listedOnly(message)]));
+    const read = await readMessages(deps, input, alive.filter((message) => !listed.has(message.id)).map(asCopied));
     if (!read.ok) return read;
     if (read.value.kind === 'unfinished') return ok(read.value);
-    const { parts, reader, simple } = read.value;
+    const { reader, simple } = read.value;
+    const parts = inOrder(alive, [...read.value.parts, ...listed.values()]);
     const written = await writeThread({ ...deps, reader, pictures }, input, parts, first, last);
     return written.ok && simple.length > 0 ? ok(withSimple(deps, written.value, simple, parts.length)) : written;
   };
+};
+
+// A mail that the person left out, of which nothing is asked for: who sent it, when, and its subject, which the note of a thread gives
+// nowhere else for one mail.
+const listedOnly = (message: MailMessage): ThreadPart => ({
+  message: { ...message, preview: LEFT_OUT_PREVIEW },
+  body: `Subject: ${message.subject}\n\n_Left out: the text and the files of this mail are not copied._`,
+});
+
+const inOrder = (messages: ReadonlyArray<MailMessage>, parts: ReadonlyArray<ThreadPart>): ReadonlyArray<ThreadPart> => {
+  const byId = new Map(parts.map((part) => [part.message.id, part]));
+  return messages.flatMap((message) => byId.get(message.id) ?? []);
 };
 
 const SHOWN_DAY = 10;
@@ -303,15 +319,19 @@ const messageRecords = (
   byMessage: Readonly<Record<string, ReadonlyArray<MessageFile>>>,
   referenced: LinkedTally['referenced']
 ): ReadonlyArray<MessageRecord> =>
-  parts.map((part) => ({
-    ...messageRecordOf(part.message, {
-      folder: input.folders?.[part.message.folderId ?? ''] ?? '',
-      attachments: carriedNames(byMessage[part.message.id] ?? []),
-      linked: linkedNames(referenced, part.message.id),
-    }),
-    // Counted on the body as the note gives it, so 0 is a message whose section has no marker.
-    quotedWords: quotedWordsOf(part.body),
-  }));
+  parts.map((part) =>
+    withQuotedWords(
+      messageRecordOf(part.message, {
+        folder: input.folders?.[part.message.folderId ?? ''] ?? '',
+        attachments: carriedNames(byMessage[part.message.id] ?? []),
+        linked: linkedNames(referenced, part.message.id),
+      }),
+      part.body
+    )
+  );
+
+// Counted on the body as the note gives it, so 0 is a message whose section has no marker. Nobody counted those of a mail left out.
+const withQuotedWords = (record: MessageRecord, body: string): MessageRecord => (isLeftOut(record) ? record : { ...record, quotedWords: quotedWordsOf(body) });
 
 // What the thread's own folder holds of what this write produced, each once and in a fixed order, so
 // a write that produced the same files leaves the state as it was. A picture shown in a body lives in
@@ -350,13 +370,15 @@ const writeThread = async (
     pathBudget: deps.pathBudget,
     goesOn: input.goesOn,
   };
-  const attachments = await attachmentsOf(reading, filePlace, parts, stamp);
+  // No file and no link is looked for in a mail left out, whatever its subject says.
+  const copied = parts.filter(({ message }) => message.preview !== LEFT_OUT_PREVIEW);
+  const attachments = await attachmentsOf(reading, filePlace, copied, stamp);
   const following = {
     ...deps,
     archive: deps.kbRoot === undefined ? undefined : { ...deps, kbRoot: deps.kbRoot },
     convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input, converting),
   };
-  const followed = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, parts, {
+  const followed = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, copied, {
     links: input.links,
     held: input.held,
     versions: input.linkedVersions,
