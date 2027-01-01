@@ -10,21 +10,43 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
-You can leave out a sender or a conversation: the copy lists each new mail of them, without its text.
+### Changes for callers
+
+None.
+
+## 0.9.0 (2027-01-01)
+
+You can leave out a sender or a conversation: the copy lists each new mail of them with its sender, subject and date, and without its text.
+
+### How to update from 0.8.1
+
+- Install it and run `ask-marcel-office-sync update` as usual. No setting changes, and nothing is read again.
+- When more than one computer uses the folder, update each of them before you leave something out. An older version does not know the list, and
+  copies the text of each conversation that it writes.
+- **From 0.8.0 or older:** first read `How to update` of the versions between. They are true for this version too.
 
 ### Changes for callers
 
 None for a copy in which nothing is left out. When something is left out:
 
 - A line of `messages.jsonl` can have `left_out: true`, and a row of the change file `left_out_message_ids`. Such a mail has its sender,
-  subject and date, and no text. Do not read the note for it.
+  subject and date, and no text. Do not read the note for it. `ask-marcel-office-sync get` fetches the whole mail when somebody asks for it.
 
 ### New
 
-- `ask-marcel-office-sync leave-out <address, thread id or mail id>` copies no text of new mail from this sender or of this conversation.
-  `--undo` copies it again and gets the texts that are missing. With nothing after it, the command shows the list. What is in the copy stays, and
-  nothing changes in Outlook. Refer to [docs/notes-mail.md](docs/notes-mail.md#leave-out-a-sender-or-a-conversation).
+- `ask-marcel-office-sync leave-out <address, thread id or mail id>` copies no text, no files and no links of new mail from this sender or of
+  this conversation. What is in the copy stays, and nothing changes in Outlook. Refer to
+  [docs/notes-mail.md](docs/notes-mail.md#leave-out-a-sender-or-a-conversation).
+- `leave-out --undo` copies the text of new mail again, and the next updates also get the texts that are missing.
+- `leave-out` with nothing after it shows the list. The command needs no sign-in, and works while an update runs.
+- A conversation of hundreds of automatic mails that is not in the copy yet costs one list, when its sender is left out, and not hundreds of texts.
 - `kb/.left-out.json` holds the list. Refer to [docs/left-out-file.md](docs/left-out-file.md).
+
+### Known limits
+
+- It is for your mailbox only, not for a group inbox.
+- The address must be exactly the same. A plus address or an alias is another sender.
+- When `.sync-state.json` is lost, the whole copy is made again, and then the older mail of a sender that you left out has no text either.
 
 ## 0.8.1 (2026-12-31)
 
