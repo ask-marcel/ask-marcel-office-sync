@@ -6,10 +6,12 @@ import { emptyMailboxState, serializeMailboxState, withConversation, withThread 
 import type { MailboxState, ThreadRecord } from '../domain/mail-state.ts';
 import { LEFT_OUT_PREVIEW, messageRecordOf } from '../domain/message-record.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
+import { ok } from '../domain/result.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { runLeaveOut } from './leave-out.ts';
+import type { LeaveOutWith } from './leave-out.ts';
 
 const LIST = 'kb/.left-out.json';
 const STATE = 'kb/Mailbox/.sync-state.json';
@@ -65,6 +67,9 @@ const filed: MailboxState = withConversation(
 
 const held = withConversation(filed, 'conv-8', { threadId: 'ffffffffff', root: '<q@contoso.com>' });
 
+// No other command works on the list: `leave-out-lock.test.ts` has those.
+const FREE: Pick<LeaveOutWith, 'hold' | 'wait'> = { hold: async (_command, work) => ok(await work()), wait: async () => undefined };
+
 type Told = { readonly text: string; readonly code: number; readonly files: FilesFake };
 
 const ask = async (
@@ -72,7 +77,7 @@ const ask = async (
   { undo = false, list, more = {} }: { undo?: boolean; list?: ReadonlyArray<LeftOutEntry>; more?: FilesFakeSeed } = {}
 ): Promise<Told> => {
   const files = createFilesFake({ texts: { [STATE]: serializeMailboxState(held), ...(list === undefined ? {} : { [LIST]: serializeLeftOut(list) }) }, ...more });
-  const deps = { files, clock: createClockFake('2026-12-31T20:00:00.000Z'), kbRoot: 'kb', timezone: 'Asia/Shanghai' };
+  const deps = { files, clock: createClockFake('2026-12-31T20:00:00.000Z'), kbRoot: 'kb', timezone: 'Asia/Shanghai', ...FREE };
   const told = await runLeaveOut(deps, { leaveOut: word === undefined ? undefined : parseLeaveOutWord(word), ...(undo ? { undo } : {}) });
   return { ...told, files };
 };
@@ -210,7 +215,7 @@ describe('a file that the disk refuses', () => {
     }
     const files = createFilesFake();
     const readText: FilesFake['readText'] = async (path) => (path === STATE ? { ok: false, error: { kind: 'read-failed', path, message: 'busy' } } : files.readText(path));
-    const told = await runLeaveOut({ files: { ...files, readText }, clock: createClockFake(), kbRoot: 'kb', timezone: 'UTC' }, {});
+    const told = await runLeaveOut({ files: { ...files, readText }, clock: createClockFake(), kbRoot: 'kb', timezone: 'UTC', ...FREE }, {});
 
     expect(told).toMatchObject({ code: 1, text: expect.stringContaining('cannot be read (busy)') });
   });

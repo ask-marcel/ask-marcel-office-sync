@@ -16,6 +16,7 @@ import { asksAPerson, asksMailAlone, lockCommand, parseOptions, timeLimitOf, USA
 import type { Options } from './composition/options.ts';
 import { MB, runInputOf } from './composition/run-input.ts';
 import { stoppedLine } from './composition/stopped-line.ts';
+import { LEFT_OUT_LOCK } from './domain/left-out-mail.ts';
 import { LOCK_FILE } from './domain/store-lock.ts';
 import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
@@ -63,7 +64,10 @@ const stopAsHeld = (message: string): void => {
 
 const leaveOut = async (options: Options, input: ConfigInput): Promise<number> => {
   const { kbRoot, timezone } = await readKeptConfig(input, createBunFiles());
-  const { text, code } = await runLeaveOut({ files: createBunFiles(), clock: createSystemClock(), kbRoot, timezone }, options);
+  const [lockPath, clock] = [`${kbRoot}/${LEFT_OUT_LOCK}`, createSystemClock()];
+  const signs = { alive: processAlive, start: createProcessStart(), beat: createLockBeat(lockPath) };
+  const hold = createHoldStore({ ...signs, lock: createLockFileAt(lockPath), show: createStderrStatus(), pid: process.pid, clock, kbRoot, file: LEFT_OUT_LOCK });
+  const { text, code } = await runLeaveOut({ files: createBunFiles(), clock, kbRoot, timezone, hold, wait: async (ms) => Bun.sleep(ms) }, options);
   printLine(text);
   return code;
 };

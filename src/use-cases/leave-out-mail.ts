@@ -10,16 +10,21 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import { dayIn } from '../domain/zoned-day.ts';
+import type { HoldStore } from './hold-store.ts';
 import type { LeftOutStore } from './left-out-store.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { Wait } from './ports/wait.ts';
 import { readState } from './state-file.ts';
 import { mailStatePath } from './sync-mailbox.ts';
 
 export type LeaveOutDeps = {
   readonly files: Pick<Files, 'readText'>;
   readonly store: LeftOutStore;
+  // Holds the lock of the list, not the one of the store: an update that runs does not stop this command.
+  readonly hold: HoldStore;
+  readonly wait: Wait;
   readonly clock: Clock;
   readonly kbRoot: string;
   readonly timezone: string;
@@ -27,8 +32,9 @@ export type LeaveOutDeps = {
 
 export type LeaveOutInput = { readonly word?: LeaveOutWord; readonly undo: boolean };
 
-// Why nothing was written: the words name nothing that can be left out, or a file cannot be read or written.
-export type LeaveOutRefusal = { readonly kind: 'refused' | 'stopped'; readonly message: string };
+// Why nothing was written: the words name nothing that can be left out, a file cannot be read or written, or another command holds the
+// list for too long.
+export type LeaveOutRefusal = { readonly kind: 'refused' | 'stopped' | 'held'; readonly message: string };
 
 export type LeaveOutMail = (input: LeaveOutInput) => Promise<Result<LeaveOutDone, LeaveOutRefusal>>;
 
@@ -88,25 +94,52 @@ const namedIn = (entries: ReadonlyArray<LeftOutEntry>, state: MailboxState | und
 
 type Known = { readonly entries: ReadonlyArray<LeftOutEntry>; readonly state: MailboxState | undefined };
 
-const takeBack = async ({ store }: LeaveOutDeps, { entries, state }: Known, word: LeaveOutWord): Promise<Result<LeaveOutDone, LeaveOutRefusal>> => {
+// What the command says, and the list that it has to write first. No list: there is nothing to change.
+type Plan = { readonly done: LeaveOutDone; readonly list?: ReadonlyArray<LeftOutEntry> };
+
+const takeBack = ({ entries, state }: Known, word: LeaveOutWord): Plan => {
   const entry = namedIn(entries, state, word);
-  if (entry === undefined) return ok({ kind: 'not-left-out' });
+  if (entry === undefined) return { done: { kind: 'not-left-out' } };
   const left = entries.filter((one) => one !== entry);
-  const saved = await store.save(left);
   // A mail of this sender in a conversation that is left out too still gets no text.
   const owed = mailsOf(state).filter((held) => isOf(entry, held) && isLeftOut(held.message) && !isCovered({ entries: left }, held.threadId, held.message));
-  return saved.ok ? ok({ kind: 'undone', entry, owed: owed.length }) : stopped(saved.error);
+  return { done: { kind: 'undone', entry, owed: owed.length }, list: left };
 };
 
-const leaveOut = async (deps: LeaveOutDeps, { entries, state }: Known, word: LeaveOutWord): Promise<Result<LeaveOutDone, LeaveOutRefusal>> => {
+const leaveOut = (deps: LeaveOutDeps, { entries, state }: Known, word: LeaveOutWord): Result<Plan, LeaveOutRefusal> => {
   if (state === undefined) return refused(`there is no mailbox in ${deps.kbRoot} yet: sync it first, or give its folder with --out`);
   const asked = entryFor(state, word, dayIn(deps.clock.nowIso(), deps.timezone));
   if (!asked.ok) return asked;
   const before = entries.find((entry) => sameEntry(entry, asked.value));
   const entry = before ?? asked.value;
   const done: LeaveOutDone = { kind: 'left-out', entry, isNew: before === undefined, held: heldOf(state, entry), writtenTo: writtenTo(state, entry, deps.timezone) };
-  if (before !== undefined) return ok(done);
-  const saved = await deps.store.save([...entries, entry]);
+  return ok(before === undefined ? { done, list: [...entries, entry] } : { done });
+};
+
+const HOLD_TRIES = 20;
+const BETWEEN_TRIES_MS = 250;
+
+// The other one is the same command on the same list, which needs it for a moment only. Windows can also refuse to make a file at the
+// moment in which another process deletes it, so a lock that cannot be made is tried again too.
+const holding = async <T>(deps: LeaveOutDeps, work: () => Promise<T>, triesLeft = HOLD_TRIES): Promise<Result<T, LeaveOutRefusal>> => {
+  const held = await deps.hold('leave-out', work);
+  if (held.ok) return held;
+  if (triesLeft === 1) return err({ kind: held.error.kind === 'held' ? 'held' : 'stopped', message: held.error.message });
+  await deps.wait(BETWEEN_TRIES_MS);
+  return holding(deps, work, triesLeft - 1);
+};
+
+// The list is read again here: another command can have changed it since.
+const changeList = async (
+  { store }: LeaveOutDeps,
+  planOf: (entries: ReadonlyArray<LeftOutEntry>) => Result<Plan, LeaveOutRefusal>
+): Promise<Result<LeaveOutDone, LeaveOutRefusal>> => {
+  const now = await store.load();
+  if (!now.ok) return stopped(now.error);
+  const plan = planOf(now.value);
+  if (!plan.ok) return plan;
+  const { done, list } = plan.value;
+  const saved = list === undefined ? ok(undefined) : await store.save(list);
   return saved.ok ? ok(done) : stopped(saved.error);
 };
 
@@ -121,7 +154,14 @@ export const createLeaveOutMail =
     const held = await readState(deps.files, path, parseMailboxState, ({ message }) => faults.push(message));
     if (!held.ok) return stopped(held.error);
     if (faults.length > 0) return stopped({ message: `${path} is damaged (${faults.join()}). Nothing was changed. Run ask-marcel-office-sync update first, then try again.` });
-    const known: Known = { entries: listed.value, state: held.value };
-    if (word === undefined) return ok({ kind: 'list', entries: known.entries.map((entry) => ({ entry, held: heldOf(known.state, entry) })) });
-    return undo ? takeBack(deps, known, word) : leaveOut(deps, known, word);
+    const state = held.value;
+    if (word === undefined) return ok({ kind: 'list', entries: listed.value.map((entry) => ({ entry, held: heldOf(state, entry) })) });
+    const planOf = (entries: ReadonlyArray<LeftOutEntry>): Result<Plan, LeaveOutRefusal> =>
+      undo ? ok(takeBack({ entries, state }, word)) : leaveOut(deps, { entries, state }, word);
+    // Planned before the lock too, so a command that changes nothing makes no file, and no folder that was not there.
+    const first = planOf(listed.value);
+    if (!first.ok) return first;
+    if (first.value.list === undefined) return ok(first.value.done);
+    const changed = await holding(deps, async () => changeList(deps, planOf));
+    return changed.ok ? changed.value : changed;
   };

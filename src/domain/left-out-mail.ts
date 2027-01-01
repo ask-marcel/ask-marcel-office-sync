@@ -10,6 +10,8 @@ import { parseJson } from './utilities/parse-json.ts';
 // The senders and the conversations of which the person wants no text in the copy. Each new mail of them stays listed with its
 // sender, its subject and its date. A file of its own: an older version of this tool keeps what it does not know, and drops it in a state.
 export const LEFT_OUT_FILE = '.left-out.json';
+// Held while the list is read and written again, so of two commands at the same moment the second one sees what the first one wrote.
+export const LEFT_OUT_LOCK = '.left-out.lock';
 const VERSION = 1;
 
 // `since` is the day the person asked for it. The address is in lower case.

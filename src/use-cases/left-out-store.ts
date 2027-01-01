@@ -17,8 +17,8 @@ const WAY_OUT = {
   damaged: 'Put an earlier version of this file back. If you have none, delete the file and leave out your senders and conversations again.',
 };
 
-// Only `leave-out` writes the list. It writes nothing else and the list goes in one step, so it needs no lock: it also works while an
-// update runs, which has read the list at its start.
+// Only `leave-out` writes the list, in one step and under a lock of its own. So it also works while an update runs, which has read the
+// list at its start.
 export const createLeftOutStore = (files: Pick<Files, 'readText' | 'writeText'>, kbRoot: string): LeftOutStore => {
   const path = `${kbRoot}/${LEFT_OUT_FILE}`;
   return {
