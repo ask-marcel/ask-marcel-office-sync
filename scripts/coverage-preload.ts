@@ -60,6 +60,7 @@ import '../src/composition/config.ts';
 import '../src/composition/exit-code.ts';
 import '../src/composition/given-twice.ts';
 import '../src/composition/kept-zone.ts';
+import '../src/composition/leave-out.ts';
 import '../src/composition/old-names.ts';
 import '../src/composition/options.ts';
 import '../src/composition/pdf-renders.ts';
@@ -70,6 +71,7 @@ import '../src/composition/stopped-line.ts';
 import '../src/composition/watch-sources.ts';
 
 // --- src/presenter/ ---
+import '../src/presenter/render-leave-out.ts';
 import '../src/presenter/render-picker.ts';
 import '../src/presenter/render-prune.ts';
 import '../src/presenter/render-sources.ts';
