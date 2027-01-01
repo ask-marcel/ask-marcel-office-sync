@@ -201,12 +201,17 @@ Good to know:
 
 - A mail that was not in the copy yet on the day of the command gets no text either, whatever its date.
 - What the copy has stays, with its files. ask-marcel-office-sync reads it again when it writes the conversation again, as before.
+- The address must be exactly the one in `from_email` of `messages.jsonl`. Large and small letters are the same. Another address
+  of the same sender, for example `wiki+news@contoso.com` or an alias, is another sender: leave it out too.
 - A sender: only the mails from this address have no text. A person who answers such a mail can quote it, and the quoted
   part stays in that answer.
 - A conversation: no new mail in it gets its text, whoever wrote it. This includes your own.
+- Microsoft 365 can refuse the text of another mail of the same conversation. When the conversation is in the copy, its note then
+  stays as it is, and a new mail that you left out is in `messages.jsonl` and in the change file at once. The note gets it when the
+  text can be read. When the conversation is not in the copy yet, it waits as a whole, and the report names it.
 - `ask-marcel-office-sync get` fetches such a mail with its whole text when you ask for it.
-- `--undo` copies the text of new mail again. The next updates also get the texts that are missing, after the new mail, and
-  within the same limits as for each other conversation. They give no row in the change file.
+- `--undo` copies the text of new mail again. The next updates also get the texts that are missing, after the new mail and
+  after what waits already, and within the same limits as for each other conversation. They give no row in the change file.
 - When the record of the mailbox (`.sync-state.json`) is lost, the whole copy is made again, and then the older mail of a
   sender that you left out has no text either.
 - It works for your mailbox only, not for a group inbox.
