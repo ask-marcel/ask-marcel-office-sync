@@ -108,7 +108,8 @@ the messages. Each run writes the file again from the state. The fields are:
 | `thread_id`, `message_id`, `internet_message_id` | The thread id, the Graph id and the RFC `Message-ID`. |
 | `is_read` | `true` when you read the message, `false` when you did not. `null` when ask-marcel-office-sync does not know yet: see below. |
 | `web_link` | The address that opens the message in Outlook on the web. Empty when ask-marcel-office-sync does not know it yet. |
-| `quoted_words` | The last field. The number of words in the quoted part of the message, without the `> ` marks. `0` when the message has no quoted part. A line with no `quoted_words` field is a line that ask-marcel-office-sync cannot give a number for yet: see below. |
+| `left_out` | `true` for a mail that you left out (see Leave out a sender or a conversation). Each other line has no such field. |
+| `quoted_words` | The last field. The number of words in the quoted part of the message, without the `> ` marks. `0` when the message has no quoted part. A mail that you left out has no such field. A line with no `quoted_words` field is a line that ask-marcel-office-sync cannot give a number for yet: see below. |
 
 ask-marcel-office-sync wrote the threads of an earlier version with no read state and no `web_link`. A message of
 such a thread has `is_read: null` and an empty `web_link` until ask-marcel-office-sync writes its thread again.
@@ -169,6 +170,48 @@ linked document. A new file does not get the name of a file that the thread hold
 applies after a message before it goes, and after a message moves to another folder. The note also
 keeps its first name. When the state file is missing, ask-marcel-office-sync finds the folder of each thread by the
 id in the name of the folder.
+
+### Leave out a sender or a conversation
+
+A sender of automatic mail can fill the copy, for example the notifications of a wiki. You can leave out one sender or
+one conversation:
+
+```bash
+ask-marcel-office-sync leave-out wiki@contoso.com
+ask-marcel-office-sync leave-out ca0df2c95a
+ask-marcel-office-sync leave-out
+ask-marcel-office-sync leave-out --undo wiki@contoso.com
+```
+
+A conversation is named by its `thread_id`, which is in its note and in `messages.jsonl`, or by the id of one of its
+mails (the Graph id, or the `Message-ID` in its angle brackets, in quotes). With nothing after it, `leave-out` shows
+what is left out. The command makes no call to Microsoft 365, changes nothing in Outlook, and does not wait for a run.
+A run that works already has read the list at its start.
+
+From the next run on, each new mail of them is still in the copy, but only listed:
+
+- Its section in the note has the heading, the line of data and the line of ids, then `Subject: ` with its subject, and
+  the sentence `_Left out: the text and the files of this mail are not copied._`
+- Its line in `messages.jsonl` has `left_out` with the value `true`. Its `preview` is `(left out: text not copied)`,
+  and it names no files. A line of each other mail has no `left_out` field.
+- Its row in the change file is the row of a new mail (see `left_out_message_ids` in [change-file.md](change-file.md)).
+- A move, a flag, a category or a read mark is in the copy as for each other mail.
+
+Good to know:
+
+- A mail that was not in the copy yet on the day of the command gets no text either, whatever its date.
+- What the copy has stays, with its files. ask-marcel-office-sync reads it again when it writes the conversation again, as before.
+- A sender: only the mails from this address have no text. A person who answers such a mail can quote it, and the quoted
+  part stays in that answer.
+- A conversation: no new mail in it gets its text, whoever wrote it. This includes your own.
+- `ask-marcel-office-sync get` fetches such a mail with its whole text when you ask for it.
+- `--undo` copies the text of new mail again. The next updates also get the texts that are missing, after the new mail, and
+  within the same limits as for each other conversation. They give no row in the change file.
+- When the record of the mailbox (`.sync-state.json`) is lost, the whole copy is made again, and then the older mail of a
+  sender that you left out has no text either.
+- It works for your mailbox only, not for a group inbox.
+
+The list is in `kb/.left-out.json`. Its form is in [left-out-file.md](left-out-file.md).
 
 ### What a group inbox sync writes
 

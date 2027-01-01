@@ -147,6 +147,7 @@ A row has these fields only when its source writes them. A caller reads a missin
 |---|---|---|
 | `thread_id` | mailbox, group | The id of the thread that ask-marcel-office-sync gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
 | `new_message_ids` | mailbox and group, thread row; chats; team | The ids of the new messages. |
+| `left_out_message_ids` | mailbox, thread row | Those of `new_message_ids` whose text is not copied, because you left out the sender or the conversation. The row has the field only when there is one. |
 | `removed_message_ids` | mailbox and group, thread row; chats; team | The ids of the messages that are gone. |
 | `edited_message_ids` | chats, team | The ids of the messages that a person edited. |
 | `message_id` | mailbox, mail row | The Graph id of the mail in its folder now. |

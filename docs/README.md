@@ -14,7 +14,7 @@ Everything that is not on the [front page](../README.md). A page can say "see Ti
 ## What the files look like
 
 - **[The folder that it makes](kb-folder.md)**: [What lands in `kb/`](kb-folder.md#what-lands-in-kb), [Names on disk](kb-folder.md#names-on-disk), [How each kind of file is handled](kb-folder.md#how-each-kind-of-file-is-handled), [Pictures and scanned PDF files](kb-folder.md#pictures-and-scanned-pdf-files), [Who can open a site](kb-folder.md#who-can-open-a-site), [Time limit of a conversion](kb-folder.md#time-limit-of-a-conversion), [What did not make it in](kb-folder.md#what-did-not-make-it-in)
-- **[Mail in the copy](notes-mail.md)**: [What a mailbox sync writes](notes-mail.md#what-a-mailbox-sync-writes), [What a group inbox sync writes](notes-mail.md#what-a-group-inbox-sync-writes)
+- **[Mail in the copy](notes-mail.md)**: [What a mailbox sync writes](notes-mail.md#what-a-mailbox-sync-writes), [Leave out a sender or a conversation](notes-mail.md#leave-out-a-sender-or-a-conversation), [What a group inbox sync writes](notes-mail.md#what-a-group-inbox-sync-writes)
 - **[Calendar and people in the copy](notes-calendar-people.md)**: [What a calendar sync writes](notes-calendar-people.md#what-a-calendar-sync-writes), [What a people sync writes](notes-calendar-people.md#what-a-people-sync-writes)
 - **[Teams in the copy: channels and chats](notes-teams.md)**: [What a Teams sync writes](notes-teams.md#what-a-teams-sync-writes), [What a Teams chats sync writes](notes-teams.md#what-a-teams-chats-sync-writes)
 - **[Tasks in the copy: To Do and Planner](notes-tasks.md)**: [What a To Do sync writes](notes-tasks.md#what-a-to-do-sync-writes), [What a Planner sync writes](notes-tasks.md#what-a-planner-sync-writes)
@@ -22,7 +22,7 @@ Everything that is not on the [front page](../README.md). A page can say "see Ti
 
 ## For a program that reads the files
 
-- [The change file](change-file.md), [the problem file](problems-file.md), [the file of the chosen sources](chosen-sources-file.md) and [the file of the new sources](new-sources-file.md)
+- [The change file](change-file.md), [the problem file](problems-file.md), [the file of the chosen sources](chosen-sources-file.md), [the file of the new sources](new-sources-file.md) and [the file of the mail that you left out](left-out-file.md)
 
 ## For a person who changes the code
 
