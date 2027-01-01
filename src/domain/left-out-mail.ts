@@ -72,12 +72,21 @@ const covers = (entry: LeftOutEntry, threadId: string, message: Sent): boolean =
 
 export const isCovered = ({ entries }: Pick<LeftOutRule, 'entries'>, threadId: string, message: Sent): boolean => entries.some((entry) => covers(entry, threadId, message));
 
-// How the copy holds a mail already: with its text or without, or not at all. A mail that moved has a new id and its old key. A
-// thread written before its mails were recorded knows them by id, and has their text.
+type Keyed = Pick<MessageRecord, 'id' | 'internetMessageId' | 'received' | 'subject' | 'from'>;
+
+// A mail that moved has a new id and its old key. With no key on both sides, its sender, time and subject say that it is the same one.
+const isSameMail = (left: Keyed, right: Keyed): boolean => {
+  if (left.id === right.id) return true;
+  if (mailKey(left) !== mailKey(right)) return false;
+  return mailKey(left) !== '' || (left.received === right.received && left.subject === right.subject && left.from?.address === right.from?.address);
+};
+
+// How the copy holds a mail already: with its text or without, or not at all. A thread written before its mails were recorded knows
+// them by id, and has their text.
 const heldIn = (before: ThreadRecord | undefined, message: MailMessage): 'text' | 'no-text' | undefined => {
   const records = before?.messages ?? [];
-  const key = mailKey({ internetMessageId: message.internetMessageId ?? '' });
-  const held = records.find((record) => record.id === message.id) ?? records.find((record) => key !== '' && mailKey(record) === key);
+  const keyed = { ...message, internetMessageId: message.internetMessageId ?? '' };
+  const held = records.find(({ id }) => id === message.id) ?? records.find((record) => isSameMail(record, keyed));
   if (held !== undefined) return isLeftOut(held) ? 'no-text' : 'text';
   return before?.messageIds.includes(message.id) === true ? 'text' : undefined;
 };

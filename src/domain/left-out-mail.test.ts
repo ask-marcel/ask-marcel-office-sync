@@ -116,8 +116,8 @@ describe('which mails are left out', () => {
     expect(leavesOut(rule(WIKI), 'thread-1', before, mail({ id: 'm2', internetMessageId: '<b@contoso.com>' }))).toBe(true);
   });
 
-  it('a mail with no Message-ID is not taken for another one with none', () => {
-    expect(leavesOut(rule(WIKI), 'thread-1', threadWith([mail()]), mail({ id: 'm2' }))).toBe(true);
+  it('a mail with no Message-ID is not taken for another one with none that came later', () => {
+    expect(leavesOut(rule(WIKI), 'thread-1', threadWith([mail()]), mail({ id: 'm2', received: '2027-01-04T09:00:00Z' }))).toBe(true);
   });
 
   it('not a mail of a thread that an old version wrote, which knows its mails by their id only', () => {
@@ -138,7 +138,7 @@ describe('which mails are left out', () => {
     const before = threadWith([mail({ preview: LEFT_OUT_PREVIEW })]);
 
     expect(leavesOut(LEFT_OUT_UNKNOWN, 'thread-1', before, mail())).toBe(true);
-    expect(leavesOut(LEFT_OUT_UNKNOWN, 'thread-1', before, mail({ id: 'm2' }))).toBe(false);
+    expect(leavesOut(LEFT_OUT_UNKNOWN, 'thread-1', before, mail({ id: 'm2', received: '2027-01-04T09:00:00Z' }))).toBe(false);
   });
 });
 
